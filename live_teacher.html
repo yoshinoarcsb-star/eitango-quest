@@ -166,6 +166,58 @@ summary{cursor:pointer;font-weight:700;font-size:1.1rem}summary small{font-weigh
 .dock .btn.danger{background:#d9505a;border-color:#d9505a;color:#fff}
 .dock .btn.text{border-color:transparent;color:var(--wood-sub)}
 @media(max-width:720px){.row2{grid-template-columns:1fr}}
+/* ===== 入室待ち・授業中・結果を1画面に収める ===== */
+@media (min-width:1001px) and (min-height:560px){
+  body.fit{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
+  body.fit .top{position:static;flex:none;padding:.5rem 1.4rem}
+  body.fit .dock{position:static;flex:none;padding:.6rem 1.4rem}
+  body.fit main{flex:1;min-height:0;margin:0 1rem .7rem;padding:1rem 1.2rem;display:flex;flex-direction:column;overflow:hidden}
+  body.fit main>section:not(.hide){flex:1;min-height:0}
+  body.fit .panel{padding:1rem 1.2rem}
+
+  /* 入室待ち：コードは画面の高さに合わせ、参加者は残りの領域に収める */
+  body.fit #lobby{display:flex;flex-direction:column;align-items:center;padding:1rem}
+  body.fit .code{font-size:clamp(3rem,min(16vw,26vh),15rem);margin:.2rem 0}
+  body.fit .count{margin:.4rem 0}
+  body.fit #pNames{--cf:1.25rem;--cp:.3rem 1.1rem;flex:1 1 0;min-height:0;width:100%;overflow:auto;align-content:flex-start}
+  body.fit #pNames[data-d="d1"]{--cf:1.05rem;--cp:.2rem .8rem}
+  body.fit #pNames[data-d="d2"]{--cf:.9rem;--cp:.1rem .6rem}
+  body.fit #pNames[data-d="d3"]{--cf:.75rem;--cp:.05rem .5rem}
+  body.fit #pNames .chip{font-size:var(--cf);padding:var(--cp)}
+
+  /* 授業中：左右とも黒板の高さに合わせる */
+  body.fit .stage{grid-template-rows:minmax(0,1fr)}
+  body.fit .qbox{min-height:0;overflow:auto}
+  body.fit .ja{font-size:clamp(2.2rem,min(5vw,10vh),7rem);margin:.6rem 0 .2rem}
+  body.fit .en{font-size:clamp(2rem,min(4.2vw,8vh),5.5rem)}
+  body.fit #sec{font-size:2.6rem}
+  body.fit .board-r{min-height:0}
+  body.fit .tiles{--tw:11.5rem;--tg:.7rem;--th:5.6rem;--tn:1.5rem;--tx:2.4rem;--tp:3rem;
+    flex:1;min-height:0;max-height:none;grid-template-columns:repeat(auto-fill,minmax(var(--tw),1fr));gap:var(--tg)}
+  body.fit .tiles[data-d="d1"]{--tw:8.5rem;--tg:.5rem;--th:3.8rem;--tn:1.2rem;--tx:1.7rem;--tp:2.2rem}
+  body.fit .tiles[data-d="d2"]{--tw:6.8rem;--tg:.4rem;--th:3rem;--tn:1rem;--tx:1.3rem;--tp:1.8rem}
+  body.fit .tiles[data-d="d3"]{--tw:5.6rem;--tg:.3rem;--th:2.4rem;--tn:.85rem;--tx:1.05rem;--tp:1.5rem}
+  body.fit .tile{min-height:var(--th);padding-block:calc(var(--tg) + .1rem);padding-right:var(--tp)}
+  body.fit .tile b{font-size:var(--tn)}
+  body.fit .tile i{font-size:calc(var(--tn) * .83)}
+  body.fit .tile::after{font-size:var(--tx)}
+
+  /* 結果：左に順位、右に「誤答の多い単語」と「誰がどの問題を」 */
+  body.fit #result{--tf:1.1rem;--tp2:.55rem .5rem;--gf:1rem;
+    grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);grid-template-rows:auto minmax(0,1fr)}
+  body.fit #result[data-d="d1"]{--tf:.95rem;--tp2:.3rem .4rem;--gf:.9rem}
+  body.fit #result[data-d="d2"]{--tf:.82rem;--tp2:.15rem .35rem;--gf:.8rem}
+  body.fit #result[data-d="d3"]{--tf:.72rem;--tp2:.08rem .3rem;--gf:.7rem}
+  body.fit #result .rkp{grid-row:1 / span 2}
+  body.fit #result .wide{grid-column:2}
+  body.fit #result .panel{display:flex;flex-direction:column;min-height:0}
+  body.fit #result h3{margin-bottom:.4rem}
+  body.fit #result .scroll{flex:1;min-height:0;overflow:auto}
+  body.fit #result table{font-size:var(--tf)}
+  body.fit #result td,body.fit #result th{padding:var(--tp2)}
+  body.fit #result td.rk{font-size:calc(var(--tf) * 1.2)}
+  body.fit #result .tag{font-size:var(--gf);padding:.1rem .6rem;margin:.15rem .3rem .15rem 0}
+}
 </style></head><body>
 
 <header class="top">
@@ -251,9 +303,9 @@ summary{cursor:pointer;font-weight:700;font-size:1.1rem}summary small{font-weigh
 
 <!-- ④ 結果 -->
 <section id="result" class="res hide">
-  <div class="panel"><h3>順位</h3><table id="rank"></table></div>
+  <div class="panel rkp"><h3>順位</h3><div class="scroll"><table id="rank"></table></div></div>
   <div class="panel"><h3>誤答の多い単語</h3><div id="wordMiss"></div></div>
-  <div class="panel wide"><h3>誰がどの問題を間違えたか</h3><table id="whoMiss"></table></div>
+  <div class="panel wide"><h3>誰がどの問題を間違えたか</h3><div class="scroll"><table id="whoMiss"></table></div></div>
 </section>
 </main>
 
@@ -287,6 +339,21 @@ function api(p){
 const $ = id => document.getElementById(id);
 const esc = s => String(s==null?"":s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let R = null, lastProg = {participants:[],answers:[]}, fullAt = 0;
+const FIT_MQ = matchMedia("(min-width:1001px) and (min-height:560px)");
+function fitDensity(host, boxes){            // 収まるまで d1→d2→d3 と段階的に小さくする
+  if (!FIT_MQ.matches) { host.dataset.d = ""; return; }
+  for (const d of ["", "d1", "d2", "d3"]) {
+    host.dataset.d = d;
+    if (boxes.every(e => e.scrollHeight <= e.clientHeight + 1)) return;
+  }
+}
+function refit(){
+  if (!R) return;
+  if (R.status === "lobby") fitDensity($("pNames"), [$("pNames")]);
+  else if (R.status === "finished") fitDensity($("result"), [...$("result").querySelectorAll(".scroll")]);
+  else fitDensity($("tiles"), [$("tiles")]);
+}
+window.addEventListener("resize", refit);
 
 /* ---- 準備 ---- */
 function tbData(){ const t = window.TEXTBOOKS && window.TEXTBOOKS[$("tb").value]; return t || {courseData:{},courseOrder:{}}; }
@@ -319,7 +386,8 @@ sumUp();
 const ZS = {s:.85, m:1, l:1.3};
 function setZoom(k){ if (!ZS[k]) k = "m"; document.documentElement.style.setProperty("--zoom", ZS[k]);
   document.querySelectorAll("#zoom button").forEach(b => b.classList.toggle("on", b.dataset.z === k));
-  try { localStorage.setItem("eq_live_zoom", k); } catch(e){} }
+  try { localStorage.setItem("eq_live_zoom", k); } catch(e){}
+  if (R) refit(); }
 $("zoom").onclick = e => { const b = e.target.closest("button"); if (b) setZoom(b.dataset.z); };
 try { setZoom(localStorage.getItem("eq_live_zoom") || "m"); } catch(e){ setZoom("m"); }
 
@@ -364,6 +432,7 @@ async function closeRoom(){
 }
 const B = (t,cls,fn) => `<button class="btn ${cls}" onclick="${fn}">${t}</button>`;
 function render(){
+  document.body.classList.add("fit");
   const s = R.status, last = R.idx >= R.words.length - 1;
   const phase = s === "lobby" ? 1 : s === "finished" ? 3 : 2;
   document.querySelectorAll("#steps span").forEach((e,i)=>e.className = i === phase ? "on" : i < phase ? "done" : "");
@@ -426,6 +495,7 @@ function draw(){
   const sm = $("stLabel").querySelector("small");
   if (sm && R.status === "question") sm.textContent = all ? "✅ 全員が回答しました。次へ進めます" : "全員が回答したら次へ進めます";
   if (R.status === "finished") { if (lastProg.full) drawResult(P, A, nm); else $("rank").innerHTML = "<tr><td>集計中…</td></tr>"; }
+  refit();
 }
 function drawResult(P, A, nm){
   const sc = {}; P.forEach(p=>sc[p.student_number] = {n:nm[p.student_number], c:0, t:0});
