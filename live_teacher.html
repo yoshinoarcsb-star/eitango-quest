@@ -348,6 +348,7 @@ function enterRoom(){
   setInterval(tick, 200);
 }
 async function ctl(op){
+  if (op === "next" && R.status !== "reveal") return;   // 解答表示前は次の問題へ進めない
   if (op === "finish" && !confirm("授業を終了して結果を表示します。よろしいですか？")) return;
   const r = await api({action:"classControl", roomId:R.roomId, op});
   if (r.result === "success") {
@@ -375,7 +376,8 @@ function render(){
   $("stLabel").innerHTML = `${lab[0]}<small>${lab[1]}</small>`;
   let h = "";
   if (s === "lobby") h = B("授業を開始","main","ctl('start')");
-  if (s === "question") h = B("一時停止","","ctl('pause')") + B("解答を表示","","ctl('reveal')") + B(last?"最後の問題を終える":"次の問題へ","main","ctl('next')");
+  if (s === "question") h = B("一時停止","","ctl('pause')") + B("解答を表示","main","ctl('reveal')")
+    + `<button class="btn" disabled>${last?"最後の問題を終える":"次の問題へ"}</button>`;
   if (s === "reveal") h = B(last?"結果を見る":"次の問題へ","main","ctl('next')");
   if (s === "paused") h = B("再開","main","ctl('resume')");
   if (s === "finished") h = B("ルームを閉じる","danger","closeRoom()");
