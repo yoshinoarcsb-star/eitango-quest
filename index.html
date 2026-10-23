@@ -156,6 +156,112 @@
 #cls-kb button{flex:1;max-width:44px;min-height:46px;font-size:18px;border:0;border-radius:8px;background:#e8eaf6;color:#222;touch-action:manipulation;padding:0}
 #cls-kb button.w{max-width:80px;flex:2}#cls-kb button.go{background:#2a9d5c;color:#fff}
 #cls-kb.off{opacity:.35;pointer-events:none}
+
+/* ================= UI/UXアニメーション（ver.05.04） ================= */
+/* A. 画面遷移：進む＝右から、戻る＝左から、リザルト＝下から */
+@keyframes navFwd  { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes navBack { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+@keyframes navUp   { from { opacity: 0; transform: translateY(26px) scale(.96); } to { opacity: 1; transform: none; } }
+.screen.active.nav-fwd  { animation: navFwd  .3s cubic-bezier(.22,.8,.3,1); }
+.screen.active.nav-back { animation: navBack .3s cubic-bezier(.22,.8,.3,1); }
+.screen.active.nav-up   { animation: navUp   .45s cubic-bezier(.22,1.2,.4,1); }
+
+/* B. ボタン・カードの触感 */
+.btn { position: relative; overflow: hidden; transition: transform .14s cubic-bezier(.3,1.6,.5,1), filter .15s; }
+.btn:active { transform: scale(.95); }
+.unit-card, .rk-tab { position: relative; overflow: hidden; transition: transform .14s cubic-bezier(.3,1.6,.5,1), background .2s; }
+.unit-card:active, .rk-tab:active { transform: scale(.97); }
+@media (hover: hover) {
+    .btn:not(:disabled):hover { filter: brightness(1.1); }
+    .unit-card:hover { background: rgba(255,255,255,0.1); }
+}
+.ripple { position: absolute; border-radius: 50%; background: rgba(255,255,255,.35); transform: scale(0); animation: rippleOut .55s ease-out forwards; pointer-events: none; }
+@keyframes rippleOut { to { transform: scale(1); opacity: 0; } }
+
+/* カード一覧：上から順に出現（stagger） */
+@keyframes cardIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.screen.active .unit-card { animation: cardIn .35s cubic-bezier(.22,.8,.3,1) backwards; }
+.screen.active .unit-card:nth-child(1) { animation-delay: .02s; }
+.screen.active .unit-card:nth-child(2) { animation-delay: .06s; }
+.screen.active .unit-card:nth-child(3) { animation-delay: .10s; }
+.screen.active .unit-card:nth-child(4) { animation-delay: .14s; }
+.screen.active .unit-card:nth-child(5) { animation-delay: .18s; }
+.screen.active .unit-card:nth-child(6) { animation-delay: .22s; }
+.screen.active .unit-card:nth-child(7) { animation-delay: .26s; }
+.screen.active .unit-card:nth-child(8) { animation-delay: .30s; }
+.screen.active .unit-card:nth-child(n+9) { animation-delay: .34s; }
+
+/* ガチャボタンの光 */
+.shine::after {
+    content: ""; position: absolute; top: 0; left: 0; width: 40%; height: 100%;
+    background: linear-gradient(100deg, transparent, rgba(255,255,255,.55), transparent);
+    transform: translateX(-150%) skewX(-20deg); animation: shineRun 3.2s ease-in-out infinite; pointer-events: none;
+}
+.shine:disabled::after { display: none; }
+@keyframes shineRun { 0%, 60% { transform: translateX(-150%) skewX(-20deg); } 100% { transform: translateX(400%) skewX(-20deg); } }
+
+/* C. クイズ画面 */
+@keyframes wordPop { 0% { opacity: 0; transform: scale(.6); } 60% { opacity: 1; transform: scale(1.12); } 100% { transform: scale(1); } }
+#word-display.pop { animation: wordPop .38s cubic-bezier(.3,1.4,.5,1); }
+@keyframes choiceIn { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: none; } }
+#quiz-choices .choice-btn { animation: choiceIn .28s cubic-bezier(.22,.8,.3,1) backwards; }
+#quiz-choices .choice-btn:nth-child(2) { animation-delay: .05s; }
+#quiz-choices .choice-btn:nth-child(3) { animation-delay: .10s; }
+#quiz-choices .choice-btn:nth-child(4) { animation-delay: .15s; }
+@keyframes okPop { 0% { transform: scale(1); } 40% { transform: scale(1.08); } 100% { transform: scale(1); } }
+@keyframes ngShake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-7px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
+.choice-btn.correct-flash { animation: okPop .35s ease-out; }
+.choice-btn.wrong-flash { animation: ngShake .35s ease-out; }
+#typing-input.correct-flash { animation: okPop .35s ease-out; }
+#typing-input.wrong-flash { animation: ngShake .35s ease-out; }
+
+/* 制限時間バー：緑→橙のグラデーション、残り30%で赤く脈打つ */
+#timer-bar { background: linear-gradient(90deg, #4caf50, #f5a623); }
+#timer-bar.urgent { background: var(--danger-color); animation: barPulse .5s ease-in-out infinite; }
+@keyframes barPulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+
+/* コンボ表示 */
+#combo-display { line-height: 25px; }
+@keyframes comboBump { 0% { transform: scale(.7); } 50% { transform: scale(1.35); } 100% { transform: scale(1); } }
+#combo-display.bump { animation: comboBump .35s cubic-bezier(.3,1.6,.5,1); }
+#combo-display.combo-5 { color: #ff9a2a; text-shadow: 0 0 10px rgba(255,154,42,.7); }
+#combo-display.combo-10 { color: #ff4d4d; text-shadow: 0 0 14px rgba(255,77,77,.9); font-size: 21px; }
+
+/* 正解グロー／不正解の横揺れ（画面全体） */
+@keyframes glowOk { 0% { box-shadow: 0 10px 25px rgba(0,0,0,.5), 0 0 0 0 rgba(76,175,80,.85); } 100% { box-shadow: 0 10px 25px rgba(0,0,0,.5), 0 0 0 16px rgba(76,175,80,0); } }
+@keyframes glowNg { 0% { box-shadow: 0 10px 25px rgba(0,0,0,.5), 0 0 0 0 rgba(233,69,96,.85); transform: translateX(0); }
+    20% { transform: translateX(-6px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(2px); }
+    100% { box-shadow: 0 10px 25px rgba(0,0,0,.5), 0 0 0 16px rgba(233,69,96,0); transform: translateX(0); } }
+#app-container.fx-ok { animation: glowOk .5s ease-out; }
+#app-container.fx-ng { animation: glowNg .45s ease-out; }
+
+/* 加点がふわっと浮かぶ */
+.float-score {
+    position: fixed; z-index: 50; pointer-events: none; font-weight: bold; font-size: 22px; color: #ffd36b;
+    text-shadow: 0 2px 6px rgba(0,0,0,.6); animation: floatUp .9s ease-out forwards;
+}
+@keyframes floatUp {
+    0%   { opacity: 0; transform: translate(-50%, 10px) scale(.7); }
+    20%  { opacity: 1; transform: translate(-50%, -6px) scale(1.15); }
+    100% { opacity: 0; transform: translate(-50%, -52px) scale(1); }
+}
+
+/* D. リザルト画面 */
+@keyframes popIn { 0% { opacity: 0; transform: scale(.3) rotate(-6deg); } 60% { opacity: 1; transform: scale(1.2) rotate(2deg); } 100% { transform: scale(1) rotate(0); } }
+.pop-in { animation: popIn .6s cubic-bezier(.3,1.5,.5,1) both; }
+#res-crown { display: none; font-size: 46px; line-height: 1; text-align: center; margin-bottom: 4px; }
+#confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 60; }
+.confetti-piece { position: absolute; top: -14px; width: 8px; height: 12px; opacity: 0; animation: confFall var(--d) ease-in forwards; }
+@keyframes confFall {
+    0%   { opacity: 1; transform: translate3d(0, 0, 0) rotate(0); }
+    85%  { opacity: 1; }
+    100% { opacity: 0; transform: translate3d(var(--dx), 105vh, 0) rotate(var(--r)); }
+}
+
+/* 動きを減らす設定の端末ではアニメーションを無効化 */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
+}
 </style>
 </head>
 <body>
@@ -206,7 +312,7 @@
             <div id="pickup-list"></div>
         </div>
         <button class="btn" onclick="changeScreen('screen-gradeTop')">冒険に出る（学年選択）</button>
-        <button class="btn" style="background-color: var(--secondary-color); color:#1a1a2e;" onclick="openGachaScreen()">ガチャを引く (50pt)</button>
+        <button class="btn shine" style="background-color: var(--secondary-color); color:#1a1a2e;" onclick="openGachaScreen()">ガチャを引く (50pt)</button>
         <button class="btn btn-sub" onclick="changeScreen('screen-collection')">🏅 コレクション（バッジ）</button>
         <button class="btn btn-sub" onclick="changeScreen('screen-records')">📊 自分の記録</button>
         <button class="btn btn-sub" onclick="openRankingScreen()">🏆 ランキング</button>
@@ -327,6 +433,7 @@
     <div id="screen-result" class="screen">
         <h2>リザルト</h2>
         <div class="stats-box" style="font-size:18px; text-align:center;">
+            <div id="res-crown">👑</div>
             <div id="res-mode"></div>
             <div style="margin:10px 0;">正答数: <span id="res-correct" style="font-weight:bold;">0</span> / <span id="res-total">0</span> 問</div>
             <div style="margin:10px 0;">獲得スコア（アイテム込み）: <span id="res-score" style="color:var(--secondary-color); font-weight:bold;">0</span> 点</div>
@@ -392,7 +499,7 @@
                 <div id="gacha-result-desc"></div>
             </div>
         </div>
-        <button class="btn" id="gacha-draw-btn" style="background-color: var(--secondary-color); color:#1a1a2e;" onclick="drawGacha()">ガチャを引く (50pt)</button>
+        <button class="btn shine" id="gacha-draw-btn" style="background-color: var(--secondary-color); color:#1a1a2e;" onclick="drawGacha()">ガチャを引く (50pt)</button>
         <button class="btn" style="background:#555;" onclick="changeScreen('screen-home')">拠点へ戻る</button>
     </div>
 </div>
@@ -808,8 +915,11 @@ function shuffle(arr) {
 
 // ---------- 画面 ----------
 function changeScreen(id) {
-    document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+    const prevScreen = document.querySelector(".screen.active");
+    const navDir = navDirection(prevScreen ? prevScreen.id : null, id);
+    document.querySelectorAll(".screen").forEach(s => s.classList.remove("active", "nav-fwd", "nav-back", "nav-up"));
     document.getElementById(id).classList.add("active");
+    if (navDir) document.getElementById(id).classList.add(navDir);
     if (id !== "screen-quiz") stopAudio();
     if (id === "screen-home") { buildPickupList(); updateSyncWarning(); classCheck(); flushPendingSessions(); } // ゴールド語数などの進捗を反映し直す
     if (id === "screen-collection") buildCollectionList();
@@ -1408,8 +1518,9 @@ function nextQuestion() {
 
     const word = quizWords[currentQuizIdx];
     document.getElementById("quiz-progress").innerText = `第 ${currentQuizIdx + 1} / ${quizWords.length} 問`;
-    document.getElementById("combo-display").innerText = currentCombo > 0 ? `${currentCombo} COMBO!` : "";
+    renderCombo(false);
     setupAudioButtons(word);
+    popWord();
 
     const box = document.getElementById("quiz-choices");
     const typingRow = document.getElementById("typing-row");
@@ -1452,10 +1563,12 @@ function nextQuestion() {
 
     track.style.display = "block";
     const limit = getTimeLimit();
+    bar.classList.remove("urgent");
     bar.style.width = "100%";
     timerInterval = setInterval(() => {
         const elapsed = performance.now() - questionStartTime;
         bar.style.width = Math.max(0, (limit - elapsed) / limit * 100) + "%";
+        bar.classList.toggle("urgent", limit - elapsed < limit * 0.3);
         if (elapsed >= limit) {
             clearInterval(timerInterval);
             handleAnswer(false, null, word);
@@ -1518,13 +1631,16 @@ function handleAnswer(correct, btn, word) {
     if (correct) {
         currentCombo++;
         correctCount++;
-        totalScore += questionScore(elapsed);
+        const gainedNow = questionScore(elapsed);
+        totalScore += gainedNow;
         totalScoreRaw += questionScoreRaw(elapsed);
+        fxCorrect(btn, gainedNow);
         status.heat = Math.max(0, status.heat - 1);
         if (currentMode !== "typing" && elapsed > 5000) status.heat += 0.5; // 回答が遅いと苦手度が少し上がる（タイピングは対象外）
     } else {
         currentCombo = 0;
         status.heat += 2;
+        fxWrong();
         if (!missedWords.some(w => w.id === word.id)) {
             missedWords.push({ id: word.id, english: word.english, japanese: word.japanese });
         }
@@ -1601,6 +1717,7 @@ function endQuest() {
     }
     document.getElementById("res-record").style.display = newRecord ? "block" : "none";
     document.getElementById("res-badge").style.display = checkUnitBadge() ? "block" : "none";
+    resultFx(); // 演出（失敗しても以降の保存処理は止めない）
     saveLog();
     updateHomeStats();
 
@@ -1730,6 +1847,135 @@ let pickupsReadyPromise = null;
 window.onload = function () {
     pickupsReadyPromise = loadPickupsFromSheet();
 };
+
+/* ================= UI/UXアニメーション（ver.05.04） =================
+   演出はすべて try/catch で包み、失敗しても学習記録・保存処理に影響しないようにしている */
+function reduceMotion() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+function restartClass(el, name) {
+    el.classList.remove(name);
+    void el.offsetWidth; // 再計算させてアニメーションを最初から再生する
+    el.classList.add(name);
+}
+
+/* A. 画面遷移の方向（深さが増えれば右から、減れば左から、リザルトは下から） */
+const SCREEN_DEPTH = {
+    "screen-login": -1, "screen-home": 0, "screen-gradeTop": 1, "screen-unit": 2, "screen-ready": 3,
+    "screen-quiz": 4, "screen-result": 5, "screen-live": 1, "screen-textbook": 1, "screen-ranking": 1,
+    "screen-settings": 1, "screen-collection": 1, "screen-records": 1, "screen-gacha": 1
+};
+function navDirection(fromId, toId) {
+    if (!fromId || fromId === toId) return "";
+    if (toId === "screen-result") return "nav-up";
+    const a = SCREEN_DEPTH[fromId], b = SCREEN_DEPTH[toId];
+    if (a === undefined || b === undefined) return "";
+    return b > a ? "nav-fwd" : b < a ? "nav-back" : "";
+}
+
+/* B. リップル（タップした位置から波紋が広がる） */
+document.addEventListener("pointerdown", e => {
+    try {
+        const t = e.target.closest && e.target.closest(".btn, .unit-card, .rk-tab");
+        if (!t || t.disabled || reduceMotion()) return;
+        const r = t.getBoundingClientRect();
+        const size = Math.max(r.width, r.height) * 2;
+        const dot = document.createElement("span");
+        dot.className = "ripple";
+        dot.style.width = dot.style.height = size + "px";
+        dot.style.left = (e.clientX - r.left - size / 2) + "px";
+        dot.style.top = (e.clientY - r.top - size / 2) + "px";
+        t.appendChild(dot);
+        setTimeout(() => dot.remove(), 600);
+    } catch (err) { /* 演出だけなので無視 */ }
+}, { passive: true });
+
+/* C. クイズ画面 */
+function popWord() {
+    try { if (!reduceMotion()) restartClass(document.getElementById("word-display"), "pop"); } catch (e) { }
+}
+function renderCombo(bump) {
+    try {
+        const el = document.getElementById("combo-display");
+        el.innerText = currentCombo > 0 ? `${currentCombo} COMBO!` : "";
+        el.classList.remove("combo-5", "combo-10");
+        if (currentCombo >= 10) el.classList.add("combo-10");
+        else if (currentCombo >= 5) el.classList.add("combo-5");
+        if (bump && currentCombo > 0 && !reduceMotion()) restartClass(el, "bump");
+    } catch (e) { }
+}
+function fxCorrect(btn, gained) {
+    try {
+        renderCombo(true);
+        if (reduceMotion()) return;
+        restartClass(document.getElementById("app-container"), "fx-ok");
+        const r = (btn || document.getElementById("word-display")).getBoundingClientRect();
+        const el = document.createElement("div");
+        el.className = "float-score";
+        el.textContent = "+" + gained;
+        el.style.left = (r.left + r.width / 2) + "px";
+        el.style.top = (r.top - 4) + "px";
+        document.body.appendChild(el);
+        setTimeout(() => el.remove(), 950);
+    } catch (e) { }
+}
+function fxWrong() {
+    try {
+        renderCombo(false);
+        if (!reduceMotion()) restartClass(document.getElementById("app-container"), "fx-ng");
+    } catch (e) { }
+}
+
+/* D. リザルト画面：カウントアップ・バッジの弾み・紙吹雪 */
+function countUp(el, ms) {
+    const to = parseInt(el.innerText, 10);
+    if (!isFinite(to) || to <= 0) return;
+    const t0 = performance.now();
+    const step = now => {
+        const p = Math.min(1, (now - t0) / ms);
+        el.innerText = Math.round(to * (1 - Math.pow(1 - p, 3))); // 終盤でゆっくりになる
+        if (p < 1) requestAnimationFrame(step); else el.innerText = to;
+    };
+    el.innerText = 0;
+    requestAnimationFrame(step);
+}
+function confetti(n) {
+    const box = document.createElement("div");
+    box.id = "confetti";
+    const colors = ["#f5a623", "#4a90e2", "#e94560", "#ffffff", "#4caf50", "#ffd36b"];
+    for (let i = 0; i < n; i++) {
+        const p = document.createElement("div");
+        p.className = "confetti-piece";
+        p.style.left = Math.random() * 100 + "%";
+        p.style.background = colors[i % colors.length];
+        p.style.setProperty("--d", (1.6 + Math.random() * 1.2) + "s");
+        p.style.setProperty("--dx", (Math.random() * 120 - 60) + "px");
+        p.style.setProperty("--r", (360 + Math.random() * 720) + "deg");
+        p.style.animationDelay = (Math.random() * 0.5) + "s";
+        box.appendChild(p);
+    }
+    document.body.appendChild(box);
+    setTimeout(() => box.remove(), 3600);
+}
+function resultFx() {
+    try {
+        const total = quizWords.length;
+        const perfect = total > 0 && correctCount === total;
+        const crown = document.getElementById("res-crown");
+        crown.style.display = perfect ? "block" : "none";
+        const rec = document.getElementById("res-record"), badge = document.getElementById("res-badge");
+        const gotRecord = rec.style.display === "block", gotBadge = badge.style.display === "block";
+        if (reduceMotion()) return;
+        if (perfect) restartClass(crown, "pop-in");
+        if (gotRecord) restartClass(rec, "pop-in");
+        if (gotBadge) restartClass(badge, "pop-in");
+        ["res-correct", "res-score", "res-score-raw", "res-pt"].forEach(id => countUp(document.getElementById(id), 900));
+        if (perfect || gotRecord || gotBadge) {
+            const n = (perfect && (gotRecord || gotBadge)) ? 90 : 55;
+            setTimeout(() => confetti(n), 300);
+        }
+    } catch (e) { }
+}
 
 /* ================= 授業参加モード ================= */
 const CLS_BASE = SUPABASE_FUNCTION_URL.replace("/functions/v1/smart-service", "");
