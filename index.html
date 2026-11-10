@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>英単語クエストver.05.03</title>
+    <title>英単語クエストver.05.04</title>
     <style>
         :root {
             --primary-color: #4a90e2;
@@ -81,6 +81,19 @@
         }
         .unit-card .meta { font-size: 12px; color: #999; margin-top: 2px; }
         .scroll-list { max-height: 60vh; overflow-y: auto; padding-right: 4px; }
+        /* 単語一覧 */
+        .wl-open { flex: none; margin-left: 10px; padding: 6px 10px; border-radius: 14px; font-size: 12px; background: rgba(255,255,255,0.12); color: var(--text-color); border: 1px solid rgba(255,255,255,0.2); cursor: pointer; white-space: nowrap; }
+        .wl-open:active { background: rgba(255,255,255,0.25); }
+        .wl-controls { display: flex; gap: 8px; margin-bottom: 8px; }
+        .wl-chip { flex: 1; padding: 8px 6px; border-radius: 16px; font-size: 13px; background: rgba(255,255,255,0.08); color: var(--text-color); border: 1px solid rgba(255,255,255,0.15); cursor: pointer; }
+        .wl-chip.active { background: var(--secondary-color); color: #1a1a2e; font-weight: bold; border-color: transparent; }
+        .wl-row { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+        .wl-st { flex: none; width: 24px; text-align: center; font-size: 16px; }
+        .wl-txt { flex: 1; min-width: 0; }
+        .wl-en { font-weight: bold; font-size: 16px; word-break: break-word; }
+        .wl-jp { font-size: 13px; color: #ccc; margin-top: 2px; transition: filter .15s; }
+        .wl-jp.hidden { filter: blur(6px); cursor: pointer; }
+        .wl-audio { flex: none; width: auto; margin: 0; padding: 6px 12px; font-size: 14px; }
         /* クイズ画面用 */
         #timer-bar-container { width: 100%; height: 10px; background: #333; border-radius: 5px; margin-bottom: 20px; overflow: hidden; }
         #timer-bar { width: 100%; height: 100%; background: var(--danger-color); transition: width 0.1s linear; }
@@ -270,7 +283,7 @@
     <div id="save-warn">⚠ 進捗を保存できません。このまま遊べますが記録は残りません。埋め込み表示やプライベートモードではなく、HTMLファイルを Safari / Chrome で直接開いてください。</div>
 
     <div id="screen-login" class="screen active">
-        <h1>英単語クエスト<br><small style="font-size:14px; color:#fff;">ver.05.03</small></h1>
+        <h1>英単語クエスト<br><small style="font-size:14px; color:#fff;">ver.05.04</small></h1>
         <div class="stats-box" style="text-align:center;">
             <label style="display:block; margin-bottom:6px;">生徒番号</label>
             <input type="text" id="loginNumber" inputmode="numeric" placeholder="001" style="width:100%; padding:10px; border-radius:8px; border:1px solid #444; background:#0f1730; color:#fff; font-size:16px; text-align:center; margin-bottom:12px;">
@@ -283,7 +296,7 @@
     </div>
 
     <div id="screen-home" class="screen">
-        <h1>英単語クエスト<br><small style="font-size:14px; color:#fff;">ver.05.03</small></h1>
+        <h1>英単語クエスト<br><small style="font-size:14px; color:#fff;">ver.05.04</small></h1>
         <div class="stats-box" style="font-size:12px; color:#aaa; text-align:center; padding:10px;">
             <div>👤 ログイン中: <b id="stat-studentname" style="color:#fff;"></b>（<span id="stat-studentnumber"></span>番）</div>
             <div style="margin-top:2px;"><span id="stat-studentschool"></span> ・ <span id="stat-studentgrade"></span></div>
@@ -379,6 +392,13 @@
             </label>
             <div style="font-size:12px; color:#aaa; margin-top:6px;">OFFにすると、あなたの名前と記録はランキングに表示されません。</div>
         </div>
+        <div class="stats-box">
+            <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:15px;">
+                <input type="checkbox" id="set-tts-auto" style="width:20px; height:20px;" onchange="setTtsAuto(this.checked)">
+                <span>🔊 問題が出たら自動で読み上げる</span>
+            </label>
+            <div id="set-tts-note" style="font-size:12px; color:#aaa; margin-top:6px;">ONにすると、単語が表示されるたびに英語の発音が流れます（この端末だけの設定・すぐ反映されます）。タイピングテストでは答えが分かってしまうため自動再生しません。</div>
+        </div>
         <div id="set-msg" style="text-align:center; font-size:13px; min-height:18px; margin:8px 0;"></div>
         <button class="btn" id="set-save-btn" onclick="saveRankingSettings()">保存する</button>
         <button class="btn" style="background:#555;" onclick="changeScreen('screen-home')">戻る</button>
@@ -396,6 +416,22 @@
         <button class="btn" style="background:#555;" onclick="changeScreen('screen-gradeTop')">戻る</button>
     </div>
 
+    <div id="screen-wordlist" class="screen">
+        <h2>📖 単語一覧</h2>
+        <p style="text-align:center; margin:0 0 8px;" id="wl-info"></p>
+        <div class="wl-controls">
+            <button type="button" class="wl-chip" id="wl-chip-all" onclick="setWordlistFilter('all')">すべて</button>
+            <button type="button" class="wl-chip" id="wl-chip-weak" onclick="setWordlistFilter('weak')">⚠️ 苦手</button>
+        </div>
+        <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin:0 0 6px; cursor:pointer;">
+            <input type="checkbox" id="wl-hide-ja" style="width:18px; height:18px;" onchange="setWordlistHideJa(this.checked)">
+            <span>日本語を隠す（タップで表示）</span>
+        </label>
+        <div style="font-size:11px; color:#999; margin-bottom:6px;">🥇ゴールド　⚠️苦手　⚪未学習</div>
+        <div class="scroll-list" id="wl-list" style="max-height:48vh;"></div>
+        <button class="btn" style="background:#555; margin-top:10px;" onclick="changeScreen(wordlistBackScreen)">戻る</button>
+    </div>
+
     <div id="screen-ready" class="screen">
         <h2>クエスト準備</h2>
         <p style="text-align:center;" id="ready-info"></p>
@@ -405,6 +441,7 @@
             <div id="item-checklist" style="margin-top:8px;"></div>
             <div style="font-size:11px; color:#999; margin-top:6px;">※アイテムを使うと「アイテム込みスコア」が上がります。実力を測る「アイテムなしスコア」も別途あわせて記録されます。</div>
         </div>
+        <button class="btn btn-sub" onclick="openWordlist(selectedUnit, 'screen-ready')">📖 このステージの単語一覧を見る</button>
         <button class="btn" onclick="startQuest('practice')">練習モード</button>
         <button class="btn" style="background:var(--danger-color);" onclick="startQuest('test')">テストモード (本番)</button>
         <button class="btn" style="background:#6a3fb5;" onclick="startQuest('typing')">⌨️ タイピングテスト (スペル入力)</button>
@@ -436,9 +473,9 @@
             <div id="res-crown">👑</div>
             <div id="res-mode"></div>
             <div style="margin:10px 0;">正答数: <span id="res-correct" style="font-weight:bold;">0</span> / <span id="res-total">0</span> 問</div>
-            <div style="margin:10px 0;">獲得スコア（アイテム込み）: <span id="res-score" style="color:var(--secondary-color); font-weight:bold;">0</span> 点</div>
-            <div style="margin:4px 0 10px; font-size:13px; color:#ccc;">アイテムなしの場合のスコア: <span id="res-score-raw" style="font-weight:bold;">0</span> 点</div>
-            <div style="margin:10px 0;">獲得ポイント: +<span id="res-pt" style="color:var(--success-color); font-weight:bold;">0</span> pt</div>
+            <div id="res-score-row" style="margin:10px 0;">獲得スコア（アイテム込み）: <span id="res-score" style="color:var(--secondary-color); font-weight:bold;">0</span> 点</div>
+            <div id="res-score-raw-row" style="margin:4px 0 10px; font-size:13px; color:#ccc;">アイテムなしの場合のスコア: <span id="res-score-raw" style="font-weight:bold;">0</span> 点</div>
+            <div id="res-pt-row" style="margin:10px 0;">獲得ポイント: +<span id="res-pt" style="color:var(--success-color); font-weight:bold;">0</span> pt</div>
             <div id="res-record" style="color:var(--danger-color); font-weight:bold; display:none; margin:10px 0;">🎉 NEW RECORD! 🎉</div>
             <div id="res-badge" style="color:var(--secondary-color); font-weight:bold; display:none; margin:10px 0;">🏅 Unitコンプリート！</div>
             <div id="res-items" style="font-size:13px; color:#aaa; margin-top:10px;"></div>
@@ -447,6 +484,7 @@
             <h3 style="margin-bottom:8px; color:var(--danger-color);">📝 間違えた単語一覧</h3>
             <div id="res-missed-list"></div>
         </div>
+        <button class="btn" id="btn-retry-missed" style="display:none; background:#6a3fb5;" onclick="startRetryMissed()">❌ 間違えた問題だけやり直す</button>
         <button class="btn" onclick="retrySameMode()">🔁 同じモードでもう一度</button>
         <button class="btn btn-sub" onclick="retryToReady()">🎒 準備画面へ（モード・アイテムを選ぶ）</button>
         <button class="btn btn-sub" onclick="backToUnitSelect()">📋 ステージ選択へ</button>
@@ -505,7 +543,7 @@
 </div>
 
 <script>
-// ===== 英単語クエスト ver.05.03 =====
+// ===== 英単語クエスト ver.05.04 =====
 // 単語データは教材ごとのファイル（data_sanseido.js / data_tokyo.js。build_data.py で生成）。
 // ログイン後、その生徒の教材ファイルだけを読み込んで courseData / courseOrder に入れる。
 var courseData = {};
@@ -538,10 +576,6 @@ const MAX_EQUIPPED_ITEMS = 3;
 const QUESTIONS_PER_QUEST = 10;
 const BASE_TIME_LIMIT_MS = 6000;
 const PRACTICE_SCORE_RATE = 0.5;          // 練習モードは合計を半分に換算
-const AUDIO_DIR = {
-    word: "https://sakkrwfnaromqzlfgatr.supabase.co/storage/v1/object/public/voice/word/",
-    sentence: "https://sakkrwfnaromqzlfgatr.supabase.co/storage/v1/object/public/voice/sentence/"
-};
 
 /* ---- Supabase連携設定 ---- */
 const SUPABASE_FUNCTION_URL = "https://sakkrwfnaromqzlfgatr.supabase.co/functions/v1/smart-service";
@@ -786,6 +820,7 @@ let userLog = {
 
 let selectedGrade = "";
 let selectedUnit = "";
+let retryRun = false; // 「間違えた問題だけやり直す」実行中（ポイント・スコア・学習記録の対象外）
 let readyBackScreen = "screen-unit"; // クエスト準備画面の「戻る」先（ピックアップから来た時はホームへ）
 let currentMode = "";        // "practice" | "test"
 let quizWords = [];
@@ -1076,6 +1111,10 @@ function openSettingsScreen() {
     document.getElementById("set-nickname").value = currentStudent.nickname || "";
     document.getElementById("set-rank-on").checked = currentStudent.rankingEnabled !== false;
     document.getElementById("set-msg").innerText = "";
+    const ttsBox = document.getElementById("set-tts-auto");
+    ttsBox.checked = ttsAuto && TTS.ok;
+    ttsBox.disabled = !TTS.ok;
+    if (!TTS.ok) document.getElementById("set-tts-note").innerText = "この端末・ブラウザは音声読み上げに対応していません。";
     changeScreen("screen-settings");
 }
 
@@ -1286,7 +1325,9 @@ function buildUnitList() {
                 <div class="meta">${words.length} 語 ・ ゴールド ${gold}/${words.length}</div>
                 <div class="progress-track"><div class="progress-fill" style="width:${gold / words.length * 100}%;"></div></div>
             </div>
+            <button type="button" class="wl-open">📖 一覧</button>
             <div style="margin-left:10px;">▶</div>`;
+        card.querySelector(".wl-open").onclick = e => { e.stopPropagation(); openWordlist(unit, "screen-unit"); };
         card.onclick = () => { selectedUnit = unit; readyBackScreen = "screen-unit"; setupReadyScreen(); };
         list.appendChild(card);
     });
@@ -1299,6 +1340,73 @@ function setupReadyScreen() {
     document.getElementById("ready-progress").innerHTML = `単語数: ${words.length} 語　/　ゴールド単語: ${gold} 語`;
     buildItemChecklist();
     changeScreen("screen-ready");
+}
+
+// ---------- 単語一覧 ----------
+let wordlistBackScreen = "screen-unit"; // 「戻る」先（ステージ選択 or 準備画面）
+let wlFilter = "all";                   // "all" | "weak"
+let wlHideJa = false;
+let wlShown = [];                       // いま表示中の単語（🔊ボタンから参照）
+
+function wordStatusOf(w) {
+    if (isGold(w.id)) return "gold";
+    const st = userLog.wordStatuses[w.id];
+    if (st && st.heat > 0) return "weak";
+    return "new";
+}
+
+function openWordlist(unit, from) {
+    selectedUnit = unit;
+    wordlistBackScreen = from;
+    wlFilter = "all";
+    renderWordlist();
+    changeScreen("screen-wordlist");
+    document.getElementById("wl-list").scrollTop = 0;
+}
+
+function setWordlistFilter(f) { wlFilter = f; renderWordlist(); }
+function setWordlistHideJa(on) { wlHideJa = !!on; renderWordlist(); }
+
+function renderWordlist() {
+    stopAudio();
+    const words = wordsOf(selectedUnit, selectedGrade);
+    const stat = words.map(wordStatusOf);
+    const gold = stat.filter(x => x === "gold").length;
+    const weak = stat.filter(x => x === "weak").length;
+    document.getElementById("wl-info").innerText = `${selectedUnit} [${selectedGrade}]　${words.length} 語`;
+    const chipAll = document.getElementById("wl-chip-all"), chipWeak = document.getElementById("wl-chip-weak");
+    chipAll.innerText = `すべて (${words.length})`;
+    chipWeak.innerText = `⚠️ 苦手 (${weak})`;
+    chipAll.classList.toggle("active", wlFilter === "all");
+    chipWeak.classList.toggle("active", wlFilter === "weak");
+    document.getElementById("wl-hide-ja").checked = wlHideJa;
+
+    const icon = { gold: "🥇", weak: "⚠️", new: "⚪" };
+    wlShown = [];
+    let html = "";
+    words.forEach((w, i) => {
+        if (wlFilter === "weak" && stat[i] !== "weak") return;
+        const idx = wlShown.length;
+        wlShown.push(w);
+        html += `<div class="wl-row">
+            <span class="wl-st">${icon[stat[i]]}</span>
+            <div class="wl-txt">
+                <div class="wl-en">${escapeHtmlLocal(w.english)}</div>
+                <div class="wl-jp${wlHideJa ? " hidden" : ""}" onclick="this.classList.remove('hidden')">${escapeHtmlLocal(w.japanese)}</div>
+            </div>
+            ${TTS.ok ? `<button type="button" class="btn audio-btn wl-audio" id="wl-audio-${idx}" onclick="wlSpeak(${idx})">🔊</button>` : ""}
+        </div>`;
+    });
+    if (!html) html = '<p style="text-align:center; color:#999; margin:20px 0;">苦手な単語はありません 🎉</p>';
+    document.getElementById("wl-list").innerHTML = html;
+}
+
+function wlSpeak(idx) {
+    const w = wlShown[idx];
+    if (!w) return;
+    const id = "wl-audio-" + idx;
+    if (TTS.btnId === id) { stopAudio(); return; }
+    speakText(w.english, "word", id);
 }
 
 // ---------- アイテム ----------
@@ -1460,6 +1568,8 @@ function buildChoices(word) {
 }
 
 function startQuest(mode) {
+    ttsUnlock();
+    retryRun = false;
     currentMode = mode;
     currentQuizIdx = 0;
     currentCombo = 0;
@@ -1481,6 +1591,42 @@ function startQuest(mode) {
     if (quizWords.length === 0) { alert("問題データがありません"); return; }
     changeScreen("screen-quiz");
     nextQuestion();
+}
+
+// ---------- 間違えた問題だけやり直す（タイピングテスト） ----------
+// ポイント・スコア・ハイスコア・学習セッション記録の対象外。アイテムも使わない。
+// 苦手度(heat)だけ通常どおり更新するので、正解すればゴールドに近づく。
+function startRetryMissed() {
+    if (!selectedUnit || !selectedGrade || missedWords.length === 0) return;
+    const byId = {};
+    wordsOf(selectedUnit, selectedGrade).forEach(w => { byId[w.id] = w; });
+    const list = missedWords.map(m => byId[m.id]).filter(Boolean);
+    if (list.length === 0) return;
+    ttsUnlock();
+    retryRun = true;
+    currentMode = "typing";
+    currentQuizIdx = 0;
+    currentCombo = 0;
+    totalScore = 0;
+    totalScoreRaw = 0;
+    missedWords = [];
+    correctCount = 0;
+    answerLocked = false;
+    clearTimeout(advanceTimeout);
+    clearInterval(timerInterval);
+    activeItems = [];
+    quizWords = shuffle(list);
+    changeScreen("screen-quiz");
+    nextQuestion();
+}
+
+// リザルトの間違えた単語一覧から発音を聞く
+function speakMissed(i) {
+    const w = missedWords[i];
+    if (!w) return;
+    const id = "res-audio-" + i;
+    if (TTS.btnId === id) { stopAudio(); return; }
+    speakText(w.english, "word", id);
 }
 
 // ---------- リザルト画面からの移動 ----------
@@ -1520,6 +1666,7 @@ function nextQuestion() {
     document.getElementById("quiz-progress").innerText = `第 ${currentQuizIdx + 1} / ${quizWords.length} 問`;
     renderCombo(false);
     setupAudioButtons(word);
+    if (ttsAuto && currentMode !== "typing") speakText(word.english, "word");
     popWord();
 
     const box = document.getElementById("quiz-choices");
@@ -1613,6 +1760,7 @@ function submitTypingAnswer() {
     submitBtn.disabled = true;
     if (!correct) {
         document.getElementById("typing-answer-reveal").innerText = `正解: ${word.english}`;
+        revealTypingAudio(word);
     }
     handleAnswer(correct, input, word);
 }
@@ -1624,7 +1772,7 @@ function handleAnswer(correct, btn, word) {
     const elapsed = performance.now() - questionStartTime;
 
     // 進行を最優先で予約。以降で何かが失敗しても次の問題へ進む
-    advanceTimeout = setTimeout(() => { currentQuizIdx++; nextQuestion(); }, correct ? 350 : 900);
+    advanceTimeout = setTimeout(() => { currentQuizIdx++; nextQuestion(); }, correct ? 350 : (currentMode === "typing" ? 1400 : 900));
 
     if (btn) btn.classList.add(correct ? "correct-flash" : "wrong-flash");
     const status = userLog.wordStatuses[word.id] || (userLog.wordStatuses[word.id] = { heat: 0, lastTime: 0 });
@@ -1678,11 +1826,13 @@ function endQuest() {
     if (currentMode === "practice") totalScore = Math.floor(totalScore * PRACTICE_SCORE_RATE);
     // totalScoreRaw にはinjector加算・multiplier倍率は適用しない（=アイテムなしのスコア）
     if (currentMode === "practice") totalScoreRaw = Math.floor(totalScoreRaw * PRACTICE_SCORE_RATE);
+    if (retryRun) { totalScore = 0; totalScoreRaw = 0; } // やり直しはスコア対象外
 
-    const isTest = currentMode === "test" || currentMode === "typing"; // タイピングもテスト同様にポイント獲得・記録対象とする
+    const isTest = !retryRun && (currentMode === "test" || currentMode === "typing"); // タイピングもテスト同様にポイント獲得・記録対象とする
     const earned = isTest ? Math.floor(totalScore / 100) : 0;
     userLog.points += earned;
-    const modeLabel = currentMode === "test" ? "テストモード"
+    const modeLabel = retryRun ? "タイピングテスト：間違えた問題のやり直し（ポイント・スコアの対象外）"
+        : currentMode === "test" ? "テストモード"
         : currentMode === "typing" ? "タイピングテストモード"
         : "練習モード（テストの半分に換算・ポイントなし）";
     document.getElementById("res-mode").innerText = modeLabel;
@@ -1693,16 +1843,21 @@ function endQuest() {
     document.getElementById("res-pt").innerText = earned;
 
     const itemNames = activeItems.map(i => i.name);
-    document.getElementById("res-items").innerText = itemNames.length > 0 ? `使用アイテム: ${itemNames.join(" / ")}` : "アイテムは使用しませんでした";
+    document.getElementById("res-items").innerText = retryRun ? "" : itemNames.length > 0 ? `使用アイテム: ${itemNames.join(" / ")}` : "アイテムは使用しませんでした";
+    ["res-score-row", "res-score-raw-row", "res-pt-row"].forEach(id => { document.getElementById(id).style.display = retryRun ? "none" : ""; });
+    const retryBtn = document.getElementById("btn-retry-missed");
+    retryBtn.style.display = (currentMode === "typing" && missedWords.length > 0) ? "" : "none";
+    retryBtn.innerText = `❌ 間違えた問題だけやり直す（${missedWords.length}問）`;
 
     const missedBox = document.getElementById("res-missed-box");
     const missedList = document.getElementById("res-missed-list");
     if (missedWords.length > 0) {
         missedBox.style.display = "block";
-        missedList.innerHTML = missedWords.map(w =>
-            `<div style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid rgba(255,255,255,0.08);">
+        missedList.innerHTML = missedWords.map((w, i) =>
+            `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid rgba(255,255,255,0.08);">
                 <span style="font-weight:bold;">${w.english}</span>
-                <span style="color:#ccc;">${w.japanese}</span>
+                <span style="color:#ccc; flex:1; text-align:right;">${w.japanese}</span>
+                ${TTS.ok ? `<button type="button" class="btn audio-btn wl-audio" id="res-audio-${i}" onclick="speakMissed(${i})">🔊</button>` : ""}
             </div>`
         ).join("");
     } else {
@@ -1724,7 +1879,7 @@ function endQuest() {
     if (currentStudent && sessionToken) {
         pushStateToSheet();
 
-        sendSessionReliable({
+        if (!retryRun) sendSessionReliable({
             studiedAt: nowJstISOString(),
             mode: currentMode,
             grade: selectedGrade,
@@ -1750,42 +1905,112 @@ function endQuest() {
     }
 }
 
-// ---------- 音声 ----------
-const audioPlayer = new Audio();
-let audioKind = null;
+// ---------- 音声（ブラウザ内蔵の音声合成 Web Speech API） ----------
+// 端末にインストールされた英語音声で読み上げる（Android/Chrome は Google 音声、iPhone は Apple 音声）。
+// 将来 Google Cloud TTS などに替える場合は speakText() の中身だけ差し替えればよい。
+const TTS = {
+    ok: ("speechSynthesis" in window) && (typeof SpeechSynthesisUtterance !== "undefined"),
+    voice: null,
+    seq: 0,        // 発話ごとの連番（古い発話の終了イベントで表示が狂わないようにする）
+    btnId: null
+};
+const TTS_AUTO_KEY = "eq_tts_auto";
+let ttsAuto = false;
+try { ttsAuto = localStorage.getItem(TTS_AUTO_KEY) === "1"; } catch (e) { /* 保存先なし: OFFのまま */ }
 
-function audioSrc(word, kind) {
-    const file = kind === "word" ? word.wordVoice : word.voice;
-    return file ? AUDIO_DIR[kind] + encodeURIComponent(file) : "";
+function ttsPickVoice() {
+    if (!TTS.ok) return;
+    const en = speechSynthesis.getVoices().filter(v => /^en[-_]/i.test(v.lang));
+    if (en.length === 0) { TTS.voice = null; return; }
+    const score = v => (/^en[-_]US$/i.test(v.lang) ? 4 : 0) + (/google/i.test(v.name) ? 3 : 0)
+        + (/samantha|natural|enhanced|premium/i.test(v.name) ? 1 : 0);
+    TTS.voice = en.slice().sort((x, y) => score(y) - score(x))[0];
+}
+if (TTS.ok) {
+    ttsPickVoice();
+    // 音声一覧は非同期に読み込まれる端末があるため、揃ったら選び直す
+    if (speechSynthesis.addEventListener) speechSynthesis.addEventListener("voiceschanged", ttsPickVoice);
+    else speechSynthesis.onvoiceschanged = ttsPickVoice;
 }
 
-function setupAudioButtons(word) {
-    document.getElementById("btn-word-audio").classList.toggle("unavailable", !word.wordVoice);
-    document.getElementById("btn-sentence-audio").classList.toggle("unavailable", !word.voice);
-    document.getElementById("btn-sentence-audio").title = word.sentence || "";
+// iPhoneなどは、ボタン操作の中で一度発話しておかないと後から自動再生できないため「解錠」しておく
+function ttsUnlock() {
+    if (!TTS.ok) return;
+    try {
+        const u = new SpeechSynthesisUtterance(" ");
+        u.volume = 0;
+        speechSynthesis.speak(u);
+    } catch (e) { /* 無視 */ }
+}
+
+function setTtsAuto(on) {
+    ttsAuto = !!on;
+    try { localStorage.setItem(TTS_AUTO_KEY, ttsAuto ? "1" : "0"); } catch (e) { /* 無視 */ }
+    if (ttsAuto) ttsUnlock();
 }
 
 function stopAudio() {
-    audioPlayer.pause();
-    audioKind = null;
+    TTS.seq++;
+    TTS.btnId = null;
+    if (TTS.ok) { try { speechSynthesis.cancel(); } catch (e) { /* 無視 */ } }
     document.querySelectorAll(".audio-btn").forEach(b => b.classList.remove("playing"));
 }
 
+// text を英語で読み上げる。kind: "word" | "sentence"（どのボタンを「再生中」表示にするか）
+function speakText(text, kind, btnIdOverride) {
+    if (!TTS.ok || !text) return;
+    stopAudio();
+    const btnId = btnIdOverride || (kind === "sentence" ? "btn-sentence-audio" : "btn-word-audio");
+    const btn = document.getElementById(btnId);
+    const my = ++TTS.seq;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "en-US";
+    u.rate = kind === "sentence" ? 0.9 : 0.85;
+    if (TTS.voice) u.voice = TTS.voice;
+    const done = () => {
+        if (TTS.seq !== my) return;   // すでに別の発話に切り替わっている
+        TTS.btnId = null;
+        if (btn) btn.classList.remove("playing");
+    };
+    u.onend = done;
+    u.onerror = done;
+    TTS.btnId = btnId;
+    if (btn) btn.classList.add("playing");
+    try { speechSynthesis.speak(u); } catch (e) { done(); }
+}
+
+function setAudioRowVisible(on) {
+    document.getElementById("audio-row").style.display = on ? "flex" : "none";
+}
+
+// 問題ごとにボタンの表示を整える
+function setupAudioButtons(word) {
+    const sBtn = document.getElementById("btn-sentence-audio");
+    // 非対応端末、またはタイピングテスト出題中（日本語を見て英語を答える形式なので読み上げると答えが分かる）は隠す
+    if (!TTS.ok || currentMode === "typing") { setAudioRowVisible(false); return; }
+    setAudioRowVisible(true);
+    document.getElementById("btn-word-audio").classList.remove("unavailable");
+    const hasSentence = !!(word.sentence && word.sentence.trim());
+    sBtn.style.display = hasSentence ? "" : "none";   // 例文のない教材（東京書籍など）は例文ボタンなし
+    sBtn.title = word.sentence || "";
+}
+
+// ボタンから呼ばれる。再生中にもう一度押すと停止
 function playAudio(kind) {
     const word = quizWords[currentQuizIdx];
     if (!word) return;
-    const src = audioSrc(word, kind);
-    if (!src) return;
-    if (audioKind === kind && !audioPlayer.paused) { stopAudio(); return; }
-    stopAudio();
-    audioKind = kind;
-    const btnId = kind === "word" ? "btn-word-audio" : "btn-sentence-audio";
-    const btn = document.getElementById(btnId);
-    audioPlayer.src = src;
-    btn.classList.add("playing");
-    audioPlayer.onended = stopAudio;
-    audioPlayer.onerror = () => { stopAudio(); btn.classList.add("unavailable"); };
-    audioPlayer.play().catch(() => { stopAudio(); });
+    const btnId = kind === "sentence" ? "btn-sentence-audio" : "btn-word-audio";
+    if (TTS.btnId === btnId) { stopAudio(); return; }
+    speakText(kind === "sentence" ? word.sentence : word.english, kind);
+}
+
+// タイピングテストで不正解だったとき、正解の発音を聞かせる
+function revealTypingAudio(word) {
+    if (!TTS.ok) return;
+    setAudioRowVisible(true);
+    document.getElementById("btn-word-audio").classList.remove("unavailable");
+    document.getElementById("btn-sentence-audio").style.display = "none";
+    speakText(word.english, "word");
 }
 
 // ---------- コレクション・記録 ----------
@@ -1863,7 +2088,7 @@ function restartClass(el, name) {
 const SCREEN_DEPTH = {
     "screen-login": -1, "screen-home": 0, "screen-gradeTop": 1, "screen-unit": 2, "screen-ready": 3,
     "screen-quiz": 4, "screen-result": 5, "screen-live": 1, "screen-textbook": 1, "screen-ranking": 1,
-    "screen-settings": 1, "screen-collection": 1, "screen-records": 1, "screen-gacha": 1
+    "screen-settings": 1, "screen-collection": 1, "screen-records": 1, "screen-gacha": 1, "screen-wordlist": 4
 };
 function navDirection(fromId, toId) {
     if (!fromId || fromId === toId) return "";
