@@ -3,7 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>英単語クエストver.05.04</title>
+    <title>英単語クエストver.05.05</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#1a1a2e">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+
     <style>
         :root {
             --primary-color: #4a90e2;
@@ -170,7 +175,7 @@
 #cls-kb button.w{max-width:80px;flex:2}#cls-kb button.go{background:#2a9d5c;color:#fff}
 #cls-kb.off{opacity:.35;pointer-events:none}
 
-/* ================= UI/UXアニメーション（ver.05.04） ================= */
+/* ================= UI/UXアニメーション（ver.05.05） ================= */
 /* A. 画面遷移：進む＝右から、戻る＝左から、リザルト＝下から */
 @keyframes navFwd  { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
 @keyframes navBack { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
@@ -283,7 +288,7 @@
     <div id="save-warn">⚠ 進捗を保存できません。このまま遊べますが記録は残りません。埋め込み表示やプライベートモードではなく、HTMLファイルを Safari / Chrome で直接開いてください。</div>
 
     <div id="screen-login" class="screen active">
-        <h1>英単語クエスト<br><small style="font-size:14px; color:#fff;">ver.05.04</small></h1>
+        <h1>英単語クエスト<br><small style="font-size:14px; color:#fff;">ver.05.05</small></h1>
         <div class="stats-box" style="text-align:center;">
             <label style="display:block; margin-bottom:6px;">生徒番号</label>
             <input type="text" id="loginNumber" inputmode="numeric" placeholder="001" style="width:100%; padding:10px; border-radius:8px; border:1px solid #444; background:#0f1730; color:#fff; font-size:16px; text-align:center; margin-bottom:12px;">
@@ -296,7 +301,7 @@
     </div>
 
     <div id="screen-home" class="screen">
-        <h1>英単語クエスト<br><small style="font-size:14px; color:#fff;">ver.05.04</small></h1>
+        <h1>英単語クエスト<br><small style="font-size:14px; color:#fff;">ver.05.05</small></h1>
         <div class="stats-box" style="font-size:12px; color:#aaa; text-align:center; padding:10px;">
             <div>👤 ログイン中: <b id="stat-studentname" style="color:#fff;"></b>（<span id="stat-studentnumber"></span>番）</div>
             <div style="margin-top:2px;"><span id="stat-studentschool"></span> ・ <span id="stat-studentgrade"></span></div>
@@ -543,7 +548,7 @@
 </div>
 
 <script>
-// ===== 英単語クエスト ver.05.04 =====
+// ===== 英単語クエスト ver.05.05 =====
 // 単語データは教材ごとのファイル（data_sanseido.js / data_tokyo.js。build_data.py で生成）。
 // ログイン後、その生徒の教材ファイルだけを読み込んで courseData / courseOrder に入れる。
 var courseData = {};
@@ -2073,7 +2078,7 @@ window.onload = function () {
     pickupsReadyPromise = loadPickupsFromSheet();
 };
 
-/* ================= UI/UXアニメーション（ver.05.04） =================
+/* ================= UI/UXアニメーション（ver.05.05） =================
    演出はすべて try/catch で包み、失敗しても学習記録・保存処理に影響しないようにしている */
 function reduceMotion() {
     return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -2394,5 +2399,6 @@ function clsLeave() {
 }
 </script>
 
+<script src="features.js"></script>
 </body>
 </html>

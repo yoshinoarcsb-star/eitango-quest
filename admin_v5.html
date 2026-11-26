@@ -119,6 +119,7 @@
         <button onclick="switchTab('ranking')" id="tab-btn-ranking">ランキング</button>
         <button onclick="switchTab('aggregate')" id="tab-btn-aggregate">期間集計</button>
         <button onclick="switchTab('pickup')" id="tab-btn-pickup">ピックアップ単元</button>
+        <button onclick="switchTab('gift')" id="tab-btn-gift">プレゼント</button>
     </div>
 
     <div id="loading-overlay">データを読み込んでいます…</div>
@@ -349,6 +350,36 @@
                         <tbody id="agg-tbody"></tbody>
                     </table>
                 </div>
+            </div>
+        </div>
+
+        <!-- ============ プレゼント ============ -->
+        <div id="screen-gift" class="screen">
+            <div class="panel">
+                <h2>🎁 プレゼントを送る</h2>
+                <div class="count-note">対象は「送信ボタンを押した時点の生徒」で固定されます（後から登録した生徒には届きません）。校舎・学年・教材は未選択なら全員が対象です。生徒番号を入力した場合は、その番号だけが対象になります。</div>
+                <div class="pk-field"><b style="font-size:13px;">校舎</b><div id="gf-sc-checks"></div></div>
+                <div class="pk-field"><b style="font-size:13px;">学年</b><div id="gf-gr-checks"></div></div>
+                <div class="add-form">
+                    <label class="f">教材<select id="gf-tb" onchange="updateGiftPreview()"></select></label>
+                    <label class="f" style="flex:1;min-width:220px;">生徒番号を直接指定（空白・カンマ・改行区切り）<textarea id="gf-nums" rows="2" oninput="updateGiftPreview()" style="background:#0f1730;color:#fff;border:1px solid #444;border-radius:6px;padding:8px;"></textarea></label>
+                </div>
+                <div class="add-form" style="margin-top:10px;">
+                    <label class="f">タイトル<input type="text" id="gf-title" maxlength="40" style="width:200px;"></label>
+                    <label class="f">メッセージ<input type="text" id="gf-msg" maxlength="100" style="width:260px;"></label>
+                    <label class="f">ポイント<input type="number" id="gf-p" min="0" value="0" style="width:80px;"></label>
+                    <label class="f">チケット(枚)<input type="number" id="gf-t" min="0" value="0" style="width:80px;"></label>
+                    <label class="f">受取期限(日)<input type="number" id="gf-days" min="1" value="30" style="width:80px;"></label>
+                </div>
+                <div class="count-note" id="gf-preview" style="margin-top:10px;"></div>
+                <button class="btn" onclick="sendGift()">🎁 送信</button>
+                <div class="msg" id="gf-msgbox"></div>
+            </div>
+            <div class="panel">
+                <h2 style="font-size:15px;">送信履歴</h2>
+                <div class="table-wrap"><table>
+                    <thead><tr><th>送信日時</th><th>タイトル</th><th>内容</th><th>対象</th><th>受取</th><th>期限</th><th></th></tr></thead>
+                    <tbody id="gf-tbody"></tbody></table></div>
             </div>
         </div>
 
@@ -608,6 +639,7 @@ const TAB_REQUIRES = {
     ranking: [],     // 専用の取得処理
     aggregate: ["sessions"],
     pickup: ["pickups"],
+    gift: [],
 };
 
 let loadDays = 30; // 成績データの取得期間（0=すべて）。軽さ優先で初期値は直近30日
@@ -644,6 +676,7 @@ function renderTab(name) {
     else if (name === "ranking") loadRanking(false);
     else if (name === "aggregate") renderAggregate();
     else if (name === "pickup") { buildPickupUnitOptions(); renderPickups(); }
+    else if (name === "gift") { updateGiftPreview(); loadGifts(); }
 }
 
 /* ---- 起動時に読むのは生徒一覧だけ（動作を軽くするため、進捗や成績は必要なときに取得） ---- */
@@ -1644,6 +1677,71 @@ function resetNicknameFromRanking(number) {
     }).catch(() => alert("通信エラーが発生しました"));
 }
 
+/* ============ プレゼント（要：Edge Functionに adminGiftCreate / adminGifts / adminGiftRevoke） ============ */
+function buildGiftChecks() {
+    const mk = (cls, vals) => vals.map(v => `<label class="chk"><input type="checkbox" class="${cls}" value="${escapeAttr(v)}" onchange="updateGiftPreview()"> ${escapeHtml(v)}</label>`).join("");
+    document.getElementById("gf-sc-checks").innerHTML = mk("gf-sc", SCHOOLS);
+    document.getElementById("gf-gr-checks").innerHTML = mk("gf-gr", GRADE_OPTIONS);
+    document.getElementById("gf-tb").innerHTML = '<option value="">すべて</option>' + textbookOptionsHtml("");
+}
+function giftTargets() {
+    const chk = c => Array.from(document.querySelectorAll("." + c + ":checked")).map(x => x.value);
+    const sc = chk("gf-sc"), gr = chk("gf-gr"), tb = document.getElementById("gf-tb").value;
+    const nums = document.getElementById("gf-nums").value.split(/[\s,、]+/).filter(Boolean);
+    let list, desc;
+    if (nums.length) {
+        const set = new Set(nums);
+        list = allStudents.filter(s => set.has(String(s.number)));
+        desc = "番号指定 " + list.length + "名";
+    } else {
+        list = allStudents.filter(s => (!sc.length || sc.includes(s.school || "")) && (!gr.length || gr.includes(s.grade || "")) && (!tb || tbOf(s) === tb));
+        desc = [sc.join("・") || "全校舎", gr.join("・") || "全学年", tb ? tbLabel(tb) : "全教材"].join(" / ");
+    }
+    return { list, desc };
+}
+function updateGiftPreview() {
+    const el = document.getElementById("gf-preview");
+    if (el) el.innerText = "現在の対象生徒: " + giftTargets().list.length + " 名";
+}
+function sendGift() {
+    const msg = document.getElementById("gf-msgbox"); msg.className = "msg";
+    const fail = t => { msg.className = "msg err"; msg.innerText = t; };
+    const title = document.getElementById("gf-title").value.trim();
+    const p = Math.max(0, parseInt(document.getElementById("gf-p").value, 10) || 0);
+    const t = Math.max(0, parseInt(document.getElementById("gf-t").value, 10) || 0);
+    const days = Math.max(1, parseInt(document.getElementById("gf-days").value, 10) || 30);
+    const tg = giftTargets();
+    if (!title) return fail("タイトルを入力してください");
+    if (!p && !t) return fail("ポイントかチケットを入力してください");
+    if (!tg.list.length) return fail("対象の生徒がいません");
+    if (!confirm(`「${title}」（${p}pt / チケット${t}枚）を ${tg.list.length} 名に送信します。\n対象は今この時点の生徒で固定されます。よろしいですか？`)) return;
+    msg.innerText = "送信中…";
+    requestSheet({ action: "adminGiftCreate", title, message: document.getElementById("gf-msg").value.trim(), reward: { p, t },
+        targetNumbers: tg.list.map(s => String(s.number)), targetDesc: tg.desc,
+        expiresAt: new Date(Date.now() + days * 86400000).toISOString() }, 30000).then(res => {
+        if (res && res.result === "success") { msg.className = "msg ok"; msg.innerText = tg.list.length + " 名に送信しました"; loadGifts(); }
+        else fail("送信に失敗しました（Edge Functionに adminGiftCreate が必要です）");
+    }).catch(() => fail("通信エラーが発生しました"));
+}
+function loadGifts() {
+    requestSheetRetry({ action: "adminGifts" }, { timeoutMs: 30000, retries: 1, backoffMs: 2000 }).then(res => {
+        if (!res || res.result !== "success") throw new Error("bad");
+        document.getElementById("gf-tbody").innerHTML = (res.gifts || []).map(g => {
+            const r = g.reward || {}, now = Date.now(), exp = Date.parse(g.expiresAt);
+            const st = g.revoked ? "取消済み" : exp < now ? "期限切れ" : "";
+            return `<tr><td>${formatDateTime(g.createdAt)}</td><td>${escapeHtml(g.title)}</td>
+                <td>${r.p ? r.p + "pt " : ""}${r.t ? "🎫×" + r.t : ""}</td><td>${escapeHtml(g.targetDesc || "")}（${g.targetCount}名）</td>
+                <td>${g.claimCount} / ${g.targetCount}（${pct(g.claimCount, g.targetCount)}%）</td><td>${formatDateTime(g.expiresAt)}</td>
+                <td>${st || `<button class="btn danger small" onclick="revokeGift('${escapeAttr(g.id)}')">取り消し</button>`}</td></tr>`;
+        }).join("") || '<tr><td colspan="7" style="color:#999;">送信履歴はありません</td></tr>';
+    }).catch(() => { document.getElementById("gf-tbody").innerHTML = '<tr><td colspan="7" style="color:#999;">履歴を取得できませんでした（Edge Function未対応の可能性があります）</td></tr>'; });
+}
+function revokeGift(id) {
+    if (!confirm("このプレゼントを取り消します（未受取の生徒は受け取れなくなります）。よろしいですか？")) return;
+    requestSheet({ action: "adminGiftRevoke", id }).then(res => { if (res && res.result === "success") loadGifts(); else alert("取り消せませんでした"); })
+        .catch(() => alert("通信エラーが発生しました"));
+}
+
 /* ============ ユーティリティ ============ */
 function parseDate(v) {
     const d = new Date(v);
@@ -1660,6 +1758,7 @@ function escapeAttr(s) { return escapeHtml(s).replace(/`/g, "&#96;"); }
 
 window.onload = function () {
     buildMasterOptions();
+    buildGiftChecks();
     initialLoad();
 };
 </script>

@@ -1,0 +1,234 @@
+// features.js ver.05.05 : ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知
+// index.html の最後（</body>の直前）で <script src="features.js"></script> を読み込む
+(function () {
+"use strict";
+const $ = id => document.getElementById(id);
+const RW = [55, 30, 12, 3], RN = ["N", "R", "SR", "SSR"];
+const RCOL = { N: "#4a90e2", R: "#c0c8d4", SR: "#f5c542", SSR: "#ff5fd2" };
+const RNG = { // [最小, 最大, 刻み]
+  boost:      { N: [10, 30, 10], R: [40, 60, 10], SR: [70, 90, 10], SSR: [100, 100, 10] },
+  injector:   { N: [50, 150, 50], R: [200, 300, 50], SR: [350, 450, 50], SSR: [500, 500, 50] },
+  multiplier: { N: [1.1, 1.3, .1], R: [1.4, 1.7, .1], SR: [1.8, 2.2, .1], SSR: [2.3, 2.5, .1] },
+  delay:      { N: [3, 4, 1], R: [5, 6, 1], SR: [7, 8, 1], SSR: [9, 10, 1] } };
+const INFO = {
+  boost: ["💥", "ブースト・コア", v => `1問の基礎点に +${v}点`],
+  injector: ["🧪", "スコア・インジェクター", v => `テスト終了時に合計 +${v}点`],
+  multiplier: ["🌟", "リミットブレイカー", v => `最終合計スコアを ×${v}倍`],
+  delay: ["⏳", "タイム・ディレイ", v => `制限時間を +${v}秒延長`] };
+const COST1 = 50, COST10 = 450, PITY = 30;
+
+function ensure() {
+  const u = userLog;
+  u.tickets = u.tickets || 0;
+  u.gacha = Object.assign({ pity: 0, history: [] }, u.gacha);
+  u.loginBonus = u.loginBonus || {};
+  u.missions = u.missions || {};
+}
+function grant(r) { if (r.p) userLog.points += r.p; if (r.t) userLog.tickets += r.t; }
+function commit() { saveLog(); pushStateToSheet(); updateHomeStats(); }
+
+/* ================= ガチャ ================= */
+function rollRarity(pityHit, minSR) {
+  if (pityHit) return 3;
+  let x = Math.random() * 100, r = 0;
+  while (r < 3 && x >= RW[r]) { x -= RW[r]; r++; }
+  if (minSR && r < 2) r = Math.random() < 12 / 15 ? 2 : 3;
+  return r;
+}
+function rollItem(ri) {
+  const type = Object.keys(RNG)[Math.floor(Math.random() * 4)], rar = RN[ri];
+  const [a, b, s] = RNG[type][rar], v = a + s * Math.floor(Math.random() * (Math.round((b - a) / s) + 1));
+  const value = parseFloat(v.toFixed(1)), [icon, name, desc] = INFO[type];
+  return { type, value, rarity: rar, icon, id: Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+           pulledAt: Date.now(), name: `[${rar}] ${name} (${desc(value)})`, label: name, desc: desc(value) };
+}
+window.drawGacha = function (n) {
+  ensure(); n = n === 10 ? 10 : 1;
+  const g = userLog.gacha, cost = n === 1 ? COST1 : COST10;
+  const byTicket = userLog.tickets >= n;           // チケット優先、足りなければポイント
+  if (!byTicket && userLog.points < cost) { alert("ポイント（またはチケット）が足りないぞ！"); return; }
+  // ① 抽選結果を先に確定 ② 支払いと付与を同時に保存 ③ そのあと演出
+  const res = [];
+  for (let i = 0; i < n; i++) {
+    const hit = g.pity >= PITY - 1;
+    const ri = rollRarity(hit, n === 10 && i === 9 && !res.some(x => x.rarity === "SR" || x.rarity === "SSR"));
+    g.pity = ri === 3 ? 0 : g.pity + 1;
+    res.push(rollItem(ri));
+  }
+  if (byTicket) userLog.tickets -= n; else userLog.points -= cost;
+  res.forEach(it => userLog.inventory.push({ type: it.type, value: it.value, rarity: it.rarity, id: it.id, pulledAt: it.pulledAt, name: it.name }));
+  g.history = res.map(it => ({ rarity: it.rarity, name: it.name, at: it.pulledAt })).concat(g.history).slice(0, 20);
+  commit();
+  const best = Math.max(...res.map(it => RN.indexOf(it.rarity)));
+  $("gacha-points").innerText = userLog.points;
+  const btns = [$("gacha-draw-btn"), $("gacha-ten-btn")]; btns.forEach(b => b && (b.disabled = true));
+  const cap = $("capsule"), box = $("gacha-result"), halves = cap.querySelectorAll(".capsule-half");
+  box.className = "hidden"; box.style.position = ""; cap.className = ""; cap.style.display = "block";
+  halves.forEach(h => h.style.background = "");
+  cap.classList.add("shaking");
+  setTimeout(() => { if (best >= 2) halves.forEach(h => h.style.background = RCOL[RN[best]]); }, 500); // 途中で色が変わる＝SR以上確定の煽り
+  setTimeout(() => {
+    cap.classList.remove("shaking"); cap.classList.add("popped"); spawnBurstParticles();
+    if (best === 3) { try { confetti(90); navigator.vibrate && navigator.vibrate([80, 60, 160]); } catch (e) {} }
+    setTimeout(() => {
+      cap.style.display = "none";
+      const top = res.find(it => RN.indexOf(it.rarity) === best);
+      if (n === 1) {
+        $("gacha-result-icon").innerText = top.icon;
+        $("gacha-result-name").innerText = `[${top.rarity}] ${top.label}`;
+        $("gacha-result-desc").innerText = top.desc;
+      } else {
+        box.style.position = "static";
+        $("gacha-result-icon").innerText = "🎰";
+        $("gacha-result-name").innerText = "10連結果";
+        $("gacha-result-desc").innerHTML = res.map(it =>
+          `<div style="text-align:left;padding:3px 0;border-bottom:1px solid #fff2"><b style="color:${RCOL[it.rarity]}">[${it.rarity}]</b> ${it.icon} ${it.label} <small>${it.desc}</small></div>`).join("");
+      }
+      box.className = "show"; btns.forEach(b => b && (b.disabled = false)); gachaInfo();
+    }, 450);
+  }, n === 10 ? 1300 : 900);
+};
+function gachaInfo() {
+  ensure();
+  let t = $("fx-gt");
+  if (!t) {
+    t = document.createElement("div"); t.id = "fx-gt"; t.style.cssText = "text-align:center;font-size:13px;color:#ccc;margin:6px 0";
+    $("gacha-points").parentNode.insertAdjacentElement("afterend", t);
+    const b = document.createElement("button"); b.id = "gacha-ten-btn"; b.className = "btn shine";
+    b.style.cssText = "background:#ff5fd2;color:#1a1a2e"; b.onclick = () => drawGacha(10);
+    $("gacha-draw-btn").after(b);
+  }
+  $("gacha-points").innerText = userLog.points;
+  t.innerHTML = `🎫 チケット: <b>${userLog.tickets}</b> 枚（チケットを優先して使用）<br>SSR確定まであと ${PITY - userLog.gacha.pity} 回`;
+  $("gacha-draw-btn").innerText = `単発 (${COST1}pt / 🎫1枚)`;
+  $("gacha-ten-btn").innerText = `10連 (${COST10}pt / 🎫10枚)・SR以上1つ確定`;
+}
+
+/* ================= ログインボーナス（月曜4:00リセット） ================= */
+const LB = [{ p: 10 }, { p: 10 }, { p: 15 }, { p: 15 }, { p: 20 }, { p: 20 }, { p: 30, t: 1 }];
+const gameDay = () => jstDateStringFromMs(Date.now() - 4 * 3600e3);   // 4:00までは前日扱い
+function weekStart(day) { const d = new Date(day + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); }
+function lbState() {
+  const s = userLog.loginBonus, ws = weekStart(gameDay());
+  if (s.weekStart !== ws) { s.weekStart = ws; s.stamps = 0; s.last = ""; }
+  return s;
+}
+window.fxLb = function () {
+  const s = lbState(); if (s.last === gameDay() || s.stamps >= 7) return;
+  grant(LB[s.stamps]); s.stamps++; s.last = gameDay(); commit(); renderHome();
+};
+
+/* ================= デイリーミッション（0:00更新・日付×生徒番号で固定） ================= */
+const MP = [
+  { id: "c10", m: "correct", n: 10, t: "10問正解する", r: 10, tier: 0 },
+  { id: "prac", m: "practice", n: 1, t: "練習モードを1回完了", r: 10, tier: 0 },
+  { id: "test", m: "test", n: 1, t: "テストモードを1回完了", r: 15, tier: 1 },
+  { id: "weak5", m: "weak", n: 5, t: "苦手な単語を5回正解", r: 15, tier: 1 },
+  { id: "typ8", m: "typing8", n: 1, t: "タイピングテストで8割以上正解", r: 25, tier: 2 },
+  { id: "cmb10", m: "combo", n: 10, t: "10コンボを達成", r: 25, tier: 2 },
+  { id: "gold3", m: "gold", n: 3, t: "新しいゴールド単語を3語獲得", r: 25, tier: 2 },
+  { id: "perf", m: "perfect", n: 1, t: "全問正解でクリア", r: 30, tier: 2 }];
+const BONUS_ALL = 20;
+function seed(s) { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+function todays() {
+  const d = todayJstDateString(), n = currentStudent ? currentStudent.number : "";
+  return [0, 1, 2].map(t => { const l = MP.filter(x => x.tier === t); return l[seed(d + n + t) % l.length]; });
+}
+function mState() {
+  const m = userLog.missions, d = todayJstDateString();
+  if (m.date !== d) { m.date = d; m.p = {}; m.claimed = {}; m.bonus = false; }
+  return m;
+}
+const mAdd = (k, n) => { const m = mState(); m.p[k] = (m.p[k] || 0) + n; };
+const mMax = (k, v) => { const m = mState(); m.p[k] = Math.max(m.p[k] || 0, v); };
+window.fxM = function (id) {
+  const m = mState(), d = todays().find(x => x.id === id);
+  if (!d || m.claimed[id] || (m.p[d.m] || 0) < d.n) return;
+  m.claimed[id] = true; grant({ p: d.r }); commit(); renderHome();
+};
+window.fxMB = function () {
+  const m = mState(); if (m.bonus || !todays().every(d => m.claimed[d.id])) return;
+  m.bonus = true; grant({ p: BONUS_ALL }); commit(); renderHome();
+};
+
+/* 回答・終了時の集計（既存関数を包む。既存コードは無変更） */
+const _ha = handleAnswer;
+handleAnswer = function (correct, btn, word) {
+  if (answerLocked || !word) return _ha.apply(this, arguments);
+  ensure();
+  const st = userLog.wordStatuses[word.id], weak = !!st && st.heat > 0, wasGold = isGold(word.id);
+  const r = _ha.apply(this, arguments);
+  if (correct && !retryRun) {
+    mAdd("correct", 1); if (weak) mAdd("weak", 1); if (!wasGold && isGold(word.id)) mAdd("gold", 1);
+    mMax("combo", currentCombo);
+  }
+  return r;
+};
+const _eq = endQuest;
+endQuest = function () {
+  const r = _eq.apply(this, arguments);
+  try {
+    ensure();
+    if (!retryRun) {
+      const tot = quizWords.length;
+      if (currentMode === "practice") mAdd("practice", 1);
+      if (currentMode === "test") mAdd("test", 1);
+      if (currentMode === "typing" && tot && correctCount / tot >= 0.8) mAdd("typing8", 1);
+      if (tot && correctCount === tot) mAdd("perfect", 1);
+      commit();
+    }
+  } catch (e) {}
+  return r;
+};
+
+/* ================= ホームのカード ================= */
+function renderHome() {
+  if (!currentStudent) return; ensure();
+  let c = $("fx-card");
+  if (!c) { c = document.createElement("div"); c.id = "fx-card"; c.className = "stats-box";
+    const b = document.querySelector("#screen-home > .btn"); b.parentNode.insertBefore(c, b); }
+  const s = lbState(), m = mState(), day = gameDay(), can = s.last !== day && s.stamps < 7;
+  let h = `<div>🎫 ガチャチケット: <b>${userLog.tickets}</b> 枚</div>
+  <div style="margin-top:10px;font-weight:bold;color:var(--secondary-color)">📅 今週のログインボーナス</div>
+  <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:6px 0;text-align:center;font-size:11px">` +
+  LB.map((r, i) => `<div style="padding:5px 0;border-radius:6px;background:${i < s.stamps ? "var(--success-color)" : "rgba(255,255,255,.1)"}">${i + 1}日<br>${i < s.stamps ? "✔" : r.t ? "🎫" : r.p}</div>`).join("") +
+  `</div><button class="btn btn-sub" ${can ? "" : "disabled"} onclick="fxLb()">${s.stamps >= 7 ? "今週は全部受け取り済み" : can ? `今日の分（${s.stamps + 1}日目）を受け取る` : "今日の分は受け取り済み"}</button>
+  <div style="font-size:11px;color:#999">月曜4:00にリセットされます</div>
+  <div style="margin-top:10px;font-weight:bold;color:var(--secondary-color)">🎯 今日のミッション</div>`;
+  const ds = todays();
+  ds.forEach(d => {
+    const p = Math.min(m.p[d.m] || 0, d.n), done = p >= d.n, got = m.claimed[d.id];
+    h += `<div style="margin:6px 0;font-size:13px"><div style="display:flex;justify-content:space-between;gap:8px"><span>${d.t}（${p}/${d.n}）</span>
+    <button class="btn btn-sub" style="width:auto;margin:0;padding:4px 10px;font-size:12px" ${done && !got ? "" : "disabled"} onclick="fxM('${d.id}')">${got ? "済" : "+" + d.r + "pt"}</button></div>
+    <div class="progress-track"><div class="progress-fill" style="width:${p / d.n * 100}%"></div></div></div>`;
+  });
+  const all = ds.every(d => m.claimed[d.id]);
+  h += `<button class="btn btn-sub" ${all && !m.bonus ? "" : "disabled"} onclick="fxMB()">${m.bonus ? "全達成ボーナス受け取り済み" : "全達成ボーナス +" + BONUS_ALL + "pt"}</button>`;
+  c.innerHTML = h;
+}
+const _cs = changeScreen;
+changeScreen = function (id) {
+  _cs.apply(this, arguments);
+  try { if (id === "screen-home") renderHome(); if (id === "screen-gacha") gachaInfo(); } catch (e) { console.error(e); }
+};
+
+/* ================= PWA：Service Worker登録と更新通知 ================= */
+if ("serviceWorker" in navigator) {
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register("sw.js").then(reg => {
+    const ask = w => {
+      const bar = document.createElement("div");
+      bar.style.cssText = "position:fixed;left:10px;right:10px;bottom:10px;z-index:99;background:#f5a623;color:#1a1a2e;padding:10px;border-radius:10px;text-align:center;font-weight:bold";
+      bar.innerHTML = "新しいバージョンがあります　<button style='padding:6px 12px;border-radius:6px;border:0'>更新する</button>";
+      bar.querySelector("button").onclick = () => w.postMessage("SKIP_WAITING");   // 押した時だけ切り替え（プレイ中に勝手に再読込しない）
+      document.body.appendChild(bar);
+    };
+    if (reg.waiting && navigator.serviceWorker.controller) ask(reg.waiting);
+    reg.addEventListener("updatefound", () => {
+      const w = reg.installing;
+      w.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) ask(w); });
+    });
+  }).catch(() => {});
+}
+})();
