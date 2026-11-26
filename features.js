@@ -23,6 +23,7 @@ function ensure() {
   u.gacha = Object.assign({ pity: 0, history: [] }, u.gacha);
   u.loginBonus = u.loginBonus || {};
   u.missions = u.missions || {};
+  u.appliedGifts = u.appliedGifts || [];
 }
 function grant(r) { if (r.p) userLog.points += r.p; if (r.t) userLog.tickets += r.t; }
 function commit() { saveLog(); pushStateToSheet(); updateHomeStats(); }
@@ -189,6 +190,7 @@ function renderHome() {
     const b = document.querySelector("#screen-home > .btn"); b.parentNode.insertBefore(c, b); }
   const s = lbState(), m = mState(), day = gameDay(), can = s.last !== day && s.stamps < 7;
   let h = `<div>🎫 ガチャチケット: <b>${userLog.tickets}</b> 枚</div>
+  ${giftBtnHtml()}
   <div style="margin-top:10px;font-weight:bold;color:var(--secondary-color)">📅 今週のログインボーナス</div>
   <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:6px 0;text-align:center;font-size:11px">` +
   LB.map((r, i) => `<div style="padding:5px 0;border-radius:6px;background:${i < s.stamps ? "var(--success-color)" : "rgba(255,255,255,.1)"}">${i + 1}日<br>${i < s.stamps ? "✔" : r.t ? "🎫" : r.p}</div>`).join("") +
@@ -205,11 +207,84 @@ function renderHome() {
   const all = ds.every(d => m.claimed[d.id]);
   h += `<button class="btn btn-sub" ${all && !m.bonus ? "" : "disabled"} onclick="fxMB()">${m.bonus ? "全達成ボーナス受け取り済み" : "全達成ボーナス +" + BONUS_ALL + "pt"}</button>`;
   c.innerHTML = h;
+  giftFetch(false).then(() => { const b = $("fx-gift-btn"); if (b) b.outerHTML = giftBtnHtml(); });
 }
 const _cs = changeScreen;
 changeScreen = function (id) {
   _cs.apply(this, arguments);
   try { if (id === "screen-home") renderHome(); if (id === "screen-gacha") gachaInfo(); } catch (e) { console.error(e); }
+};
+
+/* ================= プレゼントボックス ================= */
+const G = { list: null, at: 0, busy: false };
+const rewardText = r => [r && r.p ? r.p + "pt" : "", r && r.t ? "🎫×" + r.t : ""].filter(Boolean).join(" ");
+function giftBtnHtml() {
+  const n = G.list ? G.list.filter(g => !g.claimed).length : 0;
+  return `<button class="btn btn-sub" id="fx-gift-btn" onclick="fxGiftOpen()">🎁 プレゼントボックス${n ? `（未受取 <b style="color:var(--secondary-color)">${n}</b> 件）` : ""}</button>`;
+}
+function giftFetch(force) {
+  if (!sessionToken || !stateSyncOk) return Promise.resolve();   // 進捗を同期できていない間は受け取らせない（上書き防止）
+  if (!force && G.list && Date.now() - G.at < 20000) return Promise.resolve();
+  return requestSheet({ action: "giftList", token: sessionToken }, 10000).then(r => {
+    if (r && r.result === "success") { G.list = r.gifts || []; G.at = Date.now(); }
+  }).catch(() => {});
+}
+function giftRender(msg) {
+  const m = $("fx-gift-modal"); if (!m) return;
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  let h = '<div style="background:var(--panel-color);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:80vh;overflow:auto"><h2 style="margin:0 0 10px">🎁 プレゼントボックス</h2>';
+  if (!stateSyncOk) h += '<p style="color:var(--danger-color);font-size:13px">進捗をサーバーと同期できていないため、今は受け取れません。ホームの「今すぐ同期を確認」を押してください。</p>';
+  else if (!G.list) h += '<p style="color:#aaa;font-size:13px">読み込めませんでした。電波の良い場所でもう一度お試しください。</p>';
+  else {
+    const open = G.list.filter(g => !g.claimed), done = G.list.filter(g => g.claimed).slice(0, 5);
+    if (!open.length) h += '<p style="color:#aaa;font-size:13px">未受取のプレゼントはありません。</p>';
+    if (open.length > 1) h += '<button class="btn" onclick="fxGiftAll()">まとめて全部受け取る</button>';
+    const card = (g, dim) => `<div style="background:rgba(255,255,255,.08);border-radius:10px;padding:10px;margin:8px 0;${dim ? "opacity:.5" : ""}">
+      <div style="font-weight:bold">${esc(g.title)}</div>
+      ${g.message ? `<div style="font-size:13px;color:#ccc">${esc(g.message)}</div>` : ""}
+      <div style="margin:4px 0;color:var(--secondary-color)">${esc(rewardText(g.reward))}</div>
+      <div style="font-size:11px;color:#999">期限 ${new Date(g.expiresAt).toLocaleDateString("ja-JP")}</div>
+      ${dim ? '<div style="font-size:12px">受取済み</div>' : `<button class="btn" style="margin-top:6px" onclick="fxGiftClaim('${esc(g.id)}')">受け取る</button>`}</div>`;
+    h += open.map(g => card(g, false)).join("") + done.map(g => card(g, true)).join("");
+  }
+  if (msg) h += `<p style="text-align:center;font-weight:bold">${esc(msg)}</p>`;
+  m.innerHTML = h + '<button class="btn" style="background:#555" onclick="document.getElementById(\'fx-gift-modal\').remove()">閉じる</button></div>';
+}
+window.fxGiftOpen = function () {
+  let m = $("fx-gift-modal");
+  if (!m) {
+    m = document.createElement("div"); m.id = "fx-gift-modal";
+    m.style.cssText = "position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px";
+    m.onclick = e => { if (e.target === m) m.remove(); };
+    document.body.appendChild(m);
+  }
+  giftRender("読み込み中…"); giftFetch(true).then(() => giftRender());
+};
+function claimOne(g) {   // 受け取り記録の成功後に付与して、すぐ保存する（二重受取はサーバー側で防止）
+  return requestSheet({ action: "giftClaim", token: sessionToken, giftId: g.id }, 10000).then(r => {
+    if (r && r.result === "success") {
+      grant({ p: Number(r.reward && r.reward.p) || 0, t: Number(r.reward && r.reward.t) || 0 });
+      ensure(); userLog.appliedGifts = userLog.appliedGifts.concat(g.id).slice(-200);
+      g.claimed = true; commit(); return "ok";
+    }
+    if (r && r.message === "already_claimed") { g.claimed = true; return "already"; }
+    if (r && r.message === "not_available") { G.list = G.list.filter(x => x !== g); return "gone"; }
+    return "err";
+  }).catch(() => "err");
+}
+const claimMsg = { ok: "受け取りました！", already: "すでに受け取り済みです", gone: "期限切れか取り消されたプレゼントです", err: "通信できませんでした。もう一度お試しください" };
+window.fxGiftClaim = async function (id) {
+  if (G.busy || !stateSyncOk) return;
+  const g = (G.list || []).find(x => x.id === id && !x.claimed); if (!g) return;
+  G.busy = true; const r = await claimOne(g); G.busy = false;
+  giftRender(claimMsg[r]); renderHome();
+};
+window.fxGiftAll = async function () {
+  if (G.busy || !stateSyncOk) return;
+  G.busy = true; let ok = 0, bad = 0;
+  for (const g of (G.list || []).filter(x => !x.claimed)) { const r = await claimOne(g); if (r === "ok") ok++; else if (r === "err") bad++; }
+  G.busy = false;
+  giftRender(ok + "件受け取りました" + (bad ? "（" + bad + "件は通信エラー。もう一度お試しください）" : "")); renderHome();
 };
 
 /* ================= PWA：Service Worker登録と更新通知 ================= */
