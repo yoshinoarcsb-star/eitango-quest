@@ -186,8 +186,7 @@ endQuest = function () {
 function renderHome() {
   if (!currentStudent) return; ensure();
   let c = $("fx-card");
-  if (!c) { c = document.createElement("div"); c.id = "fx-card"; c.className = "stats-box";
-    const b = document.querySelector("#screen-home > .btn"); b.parentNode.insertBefore(c, b); }
+  if (!c) { c = document.createElement("div"); c.id = "fx-card"; c.className = "stats-box"; $("fx-mission-body").appendChild(c); }
   const s = lbState(), m = mState(), day = gameDay(), can = s.last !== day && s.stamps < 7;
   let h = `<div>🎫 ガチャチケット: <b>${userLog.tickets}</b> 枚</div>
   ${giftBtnHtml()}
@@ -207,12 +206,20 @@ function renderHome() {
   const all = ds.every(d => m.claimed[d.id]);
   h += `<button class="btn btn-sub" ${all && !m.bonus ? "" : "disabled"} onclick="fxMB()">${m.bonus ? "全達成ボーナス受け取り済み" : "全達成ボーナス +" + BONUS_ALL + "pt"}</button>`;
   c.innerHTML = h;
-  giftFetch(false).then(() => { const b = $("fx-gift-btn"); if (b) b.outerHTML = giftBtnHtml(); });
+  updateBadges();
+  giftFetch(false).then(() => { const b = $("fx-gift-btn"); if (b) b.outerHTML = giftBtnHtml(); updateBadges(); });
 }
 const _cs = changeScreen;
 changeScreen = function (id) {
   _cs.apply(this, arguments);
-  try { if (id === "screen-home") renderHome(); if (id === "screen-gacha") gachaInfo(); } catch (e) { console.error(e); }
+  try {
+    if (id === "screen-home" || id === "screen-missions") renderHome();
+    if (id === "screen-gacha") gachaInfo();
+    const isTab = TAB_IDS.includes(id), nav = $("tabbar");
+    document.body.classList.toggle("has-tabs", isTab);
+    if (nav) { nav.style.display = isTab ? "block" : "none"; nav.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.s === id)); }
+    if (isTab) updateBadges();
+  } catch (e) { console.error(e); }
 };
 
 /* ================= プレゼントボックス ================= */
@@ -376,6 +383,125 @@ getSelectedItemIndexes = function () {     // startQuest が使う。選んだ�
   if (idxs.length) userLog.lastEquip = idxs.map(i => ({ type: userLog.inventory[i].type, value: userLog.inventory[i].value }));
   return idxs;
 };
+
+/* ================= ホームのタブ化（ver.05.08）：下のタブで 🏠ホーム／⚔冒険／🎰ガチャ／🎯ミッション／☰メニュー ================= */
+const TAB_IDS = ["screen-home", "screen-gradeTop", "screen-gacha", "screen-missions", "screen-menu"];
+let classOn = false;
+function setBadge(id, v) { const e = $(id); if (!e) return; e.textContent = v || ""; e.style.display = v ? "" : "none"; }
+function updateBadges() {
+  try {
+    ensure();
+    const s = lbState(), m = mState(), ds = todays();
+    let n = 0, done = 0;
+    if (s.last !== gameDay() && s.stamps < 7) n++;
+    ds.forEach(d => { const ok = (m.p[d.m] || 0) >= d.n; if (ok) done++; if (ok && !m.claimed[d.id]) n++; });
+    if (!m.bonus && ds.every(d => m.claimed[d.id])) n++;
+    n += G.list ? G.list.filter(g => !g.claimed).length : 0;
+    setBadge("tb-mission", n > 9 ? "9+" : n || "");
+    setBadge("tb-menu", classOn || !stateSyncOk ? "!" : "");
+    const ms = $("hm-mis");
+    if (ms) ms.innerHTML = `🎯 今日のミッション <b>${done}/3</b> 達成　📅 ログボ <b>${s.stamps}/7</b>` +
+      (n ? ` <span class="tb-dot" style="position:static;display:inline-block">${n > 9 ? "9+" : n}</span>` : "");
+  } catch (e) {}
+}
+function homeSummary() {
+  if (!currentStudent) return;
+  const set = (id, t) => { const e = $(id); if (e) e.textContent = t; };
+  set("hm-name", currentStudent.name || ""); set("hm-points", userLog.points);
+  set("hm-tickets", userLog.tickets || 0); set("hm-streak", userLog.loginStreak);
+  set("hm-line", `✅ ${completedWordCount()}/${totalWordCount()} 語 ・ 🏆 今週 ${userLog.weeklyHighScore} 点`);
+}
+const _uh = updateHomeStats;
+updateHomeStats = function () { _uh.apply(this, arguments); try { homeSummary(); } catch (e) {} };
+const _ua = updateAccountInfo;
+updateAccountInfo = function () { _ua.apply(this, arguments); try { homeSummary(); } catch (e) {} };
+const _uw = updateSyncWarning;
+updateSyncWarning = function () {
+  _uw.apply(this, arguments);
+  const w = $("hm-warn"); if (w) w.style.display = stateSyncOk ? "none" : "block";
+  updateBadges();
+};
+const _cc = classCheck;
+classCheck = async function () {
+  await _cc.apply(this, arguments);
+  try {
+    classOn = $("cls-on").style.display === "block";
+    const b = $("hm-class");
+    if (b) { b.style.display = classOn ? "block" : "none"; b.textContent = "🔴 授業が開催中：" + ($("cls-on-title").textContent || "") + "（タップして参加）"; }
+    updateBadges();
+  } catch (e) {}
+};
+const _bp = buildPickupList;
+buildPickupList = function () {      // ホームには最大2件だけ表示し、残りは「ほか N件」で開く
+  _bp.apply(this, arguments);
+  try {
+    const list = $("pickup-list"), items = Array.from(list.children);
+    if (items.length > 2) {
+      items.slice(2).forEach(x => x.style.display = "none");
+      const t = document.createElement("button"); t.type = "button"; t.className = "btn btn-sub";
+      t.style.cssText = "margin:4px 0 0;padding:6px;font-size:12px"; t.textContent = `ほか ${items.length - 2} 件を見る ▼`;
+      t.onclick = () => { items.slice(2).forEach(x => x.style.display = ""); t.remove(); };
+      list.appendChild(t);
+    }
+  } catch (e) {}
+};
+
+function buildShell() {
+  const css = `
+#tabbar{position:fixed;left:0;right:0;bottom:0;z-index:40;display:none;background:#0b1226;border-top:1px solid rgba(255,255,255,.12);padding-bottom:env(safe-area-inset-bottom)}
+#tabbar .in{display:flex;max-width:480px;margin:0 auto}
+#tabbar button{flex:1;position:relative;background:none;border:0;color:#8f9bb8;padding:7px 0 5px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:1px}
+#tabbar button.on{color:var(--secondary-color)}
+.tb-i{font-size:20px;line-height:1.1}.tb-l{font-size:10px}
+.tb-dot{position:absolute;top:2px;left:calc(50% + 6px);min-width:16px;height:16px;border-radius:8px;background:var(--danger-color);color:#fff;font-size:10px;line-height:16px;padding:0 4px;text-align:center}
+body.has-tabs{padding-top:10px;padding-bottom:calc(78px + env(safe-area-inset-bottom))}
+.tab-body{max-height:calc(100vh - 190px);max-height:calc(100dvh - 190px);overflow-y:auto;padding-right:2px}
+#hm-top{display:flex;align-items:center;gap:6px;margin-bottom:10px}
+#hm-name{flex:1;min-width:0;font-weight:bold;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm-chip{background:rgba(255,255,255,.1);border-radius:14px;padding:4px 9px;font-size:13px;white-space:nowrap}
+#hm-warn,#hm-class{display:none;border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:8px;cursor:pointer}
+#hm-warn{background:var(--danger-color)}#hm-class{background:#b3261e}
+#hm-mis{background:rgba(255,255,255,.08);border-radius:10px;padding:12px;margin:8px 0;font-size:14px;cursor:pointer}
+#hm-line{text-align:center;font-size:12px;color:#aaa;margin:6px 0}`;
+  const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
+
+  const app = $("app-container"), home = $("screen-home"), q = s => home.querySelector(s);
+  const acct = $("stat-studentname").closest(".stats-box"), stats = $("stat-login").closest(".stats-box");
+  const pick = $("pickup-box"), cls = $("cls-card");
+  const adv = q('button[onclick*="screen-gradeTop"]'), colB = q('button[onclick*="screen-collection"]'), recB = q('button[onclick*="screen-records"]');
+  const rankB = q('button[onclick*="openRankingScreen"]'), setB = q('button[onclick*="openSettingsScreen"]');
+  const mk = (id, html) => { const d = document.createElement("div"); d.id = id; d.className = "screen"; d.innerHTML = html; app.appendChild(d); return d; };
+  mk("screen-missions", '<h2>🎯 ミッション</h2><div class="tab-body" id="fx-mission-body"></div>');
+  mk("screen-menu", '<h2>☰ メニュー</h2><div class="tab-body" id="menu-body"></div>');
+  const mb = $("menu-body");
+  [cls, rankB, recB, colB, setB, stats, acct].forEach(e => e && mb.appendChild(e));
+  mb.insertAdjacentHTML("beforeend", '<div style="text-align:center;font-size:11px;color:#666;margin:8px 0">英単語クエスト ver.05.08</div>');
+
+  home.innerHTML = `<div id="hm-top"><div id="hm-name"></div><div class="hm-chip">💎 <b id="hm-points">0</b></div><div class="hm-chip">🎫 <b id="hm-tickets">0</b></div><div class="hm-chip">🔥 <b id="hm-streak">1</b>日</div></div>
+    <div id="hm-warn" onclick="changeScreen('screen-menu')">⚠ 進捗を同期できていません（タップして確認）</div>
+    <div id="hm-class" onclick="changeScreen('screen-menu')"></div>
+    <div id="hm-mis" onclick="changeScreen('screen-missions')"></div><div id="hm-line"></div>`;
+  home.insertBefore(pick, $("hm-mis"));
+  adv.style.cssText = "font-size:18px;padding:18px;margin-top:12px"; home.appendChild(adv);
+
+  ["screen-ranking", "screen-settings", "screen-collection", "screen-records", "screen-textbook"].forEach(id =>
+    $(id).querySelectorAll(".btn").forEach(b => { if ((b.getAttribute("onclick") || "").includes("screen-home")) b.setAttribute("onclick", "changeScreen('screen-menu')"); }));
+  try { SCREEN_DEPTH["screen-missions"] = 1; SCREEN_DEPTH["screen-menu"] = 1; } catch (e) {}
+
+  const nav = document.createElement("nav"); nav.id = "tabbar";
+  nav.innerHTML = '<div class="in">' + [["screen-home", "🏠", "ホーム"], ["screen-gradeTop", "⚔", "冒険"], ["screen-gacha", "🎰", "ガチャ"],
+    ["screen-missions", "🎯", "ミッション", "tb-mission"], ["screen-menu", "☰", "メニュー", "tb-menu"]].map(([s, i, l, b]) =>
+    `<button type="button" data-s="${s}"><span class="tb-i">${i}</span><span class="tb-l">${l}</span>${b ? `<span class="tb-dot" id="${b}" style="display:none"></span>` : ""}</button>`).join("") + "</div>";
+  nav.onclick = e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const s = b.dataset.s, cur = document.querySelector(".screen.active");
+    if (cur && cur.id === s) return;
+    if (s === "screen-gradeTop") buildGradeTopList();
+    if (s === "screen-gacha") openGachaScreen(); else changeScreen(s);
+  };
+  document.body.appendChild(nav);
+}
+buildShell();
 
 /* ================= PWA：Service Worker登録と更新通知 ================= */
 if ("serviceWorker" in navigator) {
