@@ -119,7 +119,6 @@
         <button onclick="switchTab('ranking')" id="tab-btn-ranking">ランキング</button>
         <button onclick="switchTab('aggregate')" id="tab-btn-aggregate">期間集計</button>
         <button onclick="switchTab('pickup')" id="tab-btn-pickup">ピックアップ単元</button>
-        <button onclick="switchTab('gift')" id="tab-btn-gift">プレゼント</button>
         <button onclick="switchTab('message')" id="tab-btn-message">メッセージ</button>
         <button onclick="switchTab('bug')" id="tab-btn-bug">バグ報告</button>
     </div>
@@ -388,8 +387,8 @@
         <!-- ============ メッセージ ============ -->
         <div id="screen-message" class="screen">
             <div class="panel">
-                <h2>✉️ メッセージを送る</h2>
-                <div class="count-note">対象は「送信ボタンを押した時点の生徒」で固定されます。校舎・学年・教材が未選択なら全員が対象、生徒番号を入力した場合はその番号だけが対象です。本文中の https:// のURLは、生徒の画面でリンクになります。</div>
+                <h2>✉️ メッセージ・プレゼントを送る</h2>
+                <div class="count-note">対象は「送信ボタンを押した時点の生徒」で固定されます。校舎・学年・教材が未選択なら全員が対象、生徒番号を入力した場合はその番号だけが対象です。本文中の https:// のURLは、生徒の画面でリンクになります。ポイント・チケットを入れると「報酬つき」になり、生徒はメッセージ内で受け取れます（報酬つきの場合、表示期間が受取期限になるので、0（ずっと）は選べません）。</div>
                 <div class="pk-field"><b style="font-size:13px;">校舎</b><div id="ms-sc-checks"></div></div>
                 <div class="pk-field"><b style="font-size:13px;">学年</b><div id="ms-gr-checks"></div></div>
                 <div class="add-form">
@@ -399,6 +398,8 @@
                 <div class="add-form" style="margin-top:10px;">
                     <label class="f">タイトル<input type="text" id="ms-title" maxlength="40" style="width:260px;"></label>
                     <label class="f">表示期間(日・0=ずっと)<input type="number" id="ms-days" min="0" value="30" style="width:90px;"></label>
+                    <label class="f">🎁 ポイント<input type="number" id="ms-p" min="0" value="0" style="width:80px;"></label>
+                    <label class="f">🎁 チケット(枚)<input type="number" id="ms-t" min="0" value="0" style="width:80px;"></label>
                     <label class="chk" style="align-self:flex-end;"><input type="checkbox" id="ms-imp"> 📌 重要（一覧の先頭に固定）</label>
                 </div>
                 <label class="f" style="margin-top:10px;">本文（1000文字まで）<textarea id="ms-body" rows="5" maxlength="1000" style="width:100%;box-sizing:border-box;background:#0f1730;color:#fff;border:1px solid #444;border-radius:6px;padding:8px;"></textarea></label>
@@ -409,7 +410,7 @@
             <div class="panel">
                 <h2 style="font-size:15px;">送信履歴</h2>
                 <div class="table-wrap"><table>
-                    <thead><tr><th>送信日時</th><th>タイトル / 本文</th><th>対象</th><th>既読</th><th>表示期限</th><th></th></tr></thead>
+                    <thead><tr><th>送信日時</th><th>タイトル / 本文</th><th>対象</th><th>既読</th><th>報酬 / 受取</th><th>表示期限</th><th></th></tr></thead>
                     <tbody id="ms-tbody"></tbody></table></div>
             </div>
         </div>
@@ -1823,17 +1824,20 @@ function sendMsg() {
     const fail = t => { box.className = "msg err"; box.innerText = t; };
     const title = document.getElementById("ms-title").value.trim(), body = document.getElementById("ms-body").value.trim();
     const days = Math.max(0, parseInt(document.getElementById("ms-days").value, 10) || 0), tg = msgTargets();
+    const p = Math.max(0, parseInt(document.getElementById("ms-p").value, 10) || 0), t = Math.max(0, parseInt(document.getElementById("ms-t").value, 10) || 0);
     if (!title) return fail("タイトルを入力してください");
     if (!body) return fail("本文を入力してください");
     if (!tg.list.length) return fail("対象の生徒がいません");
-    if (!confirm(`「${title}」を ${tg.list.length} 名に送信します。\n対象は今この時点の生徒で固定されます。よろしいですか？`)) return;
+    if ((p || t) && !days) return fail("報酬を付けるときは、表示期間（受取期限）を1日以上にしてください");
+    const rwTxt = (p || t) ? "（報酬 " + (p ? p + "pt " : "") + (t ? "🎫×" + t : "") + "）" : "";
+    if (!confirm(`「${title}」${rwTxt}を ${tg.list.length} 名に送信します。\n対象は今この時点の生徒で固定されます。よろしいですか？`)) return;
     box.innerText = "送信中…";
-    requestSheet({ action: "adminMessageCreate", title, body, important: document.getElementById("ms-imp").checked,
+    requestSheet({ action: "adminMessageCreate", title, body, important: document.getElementById("ms-imp").checked, reward: (p || t) ? { p, t } : undefined,
         targetNumbers: tg.list.map(s => String(s.number)), targetDesc: tg.desc,
         expiresAt: days ? new Date(Date.now() + days * 86400000).toISOString() : null }, 30000).then(res => {
         if (res && res.result === "success") {
             box.className = "msg ok"; box.innerText = tg.list.length + " 名に送信しました";
-            document.getElementById("ms-title").value = ""; document.getElementById("ms-body").value = ""; loadMessages();
+            document.getElementById("ms-title").value = ""; document.getElementById("ms-body").value = ""; document.getElementById("ms-p").value = 0; document.getElementById("ms-t").value = 0; loadMessages();
         } else fail("送信に失敗しました" + (res && res.message ? "（" + res.message + "）" : ""));
     }).catch(e => fail(giftErrText(e)));
 }
@@ -1844,10 +1848,11 @@ function loadMessages() {
             const exp = m.expiresAt ? Date.parse(m.expiresAt) : 0, st = m.revoked ? "取消済み" : (exp && exp < Date.now()) ? "期限切れ" : "";
             return `<tr><td>${formatDateTime(m.createdAt)}</td><td>${m.important ? "📌 " : ""}<b>${escapeHtml(m.title)}</b><br><span style="color:#aaa;font-size:12px;">${escapeHtml(String(m.body || "").slice(0, 60))}</span></td>
                 <td>${escapeHtml(m.targetDesc || "")}（${m.targetCount}名）</td><td>${m.readCount} / ${m.targetCount}（${pct(m.readCount, m.targetCount)}%）</td>
+                <td>${m.reward ? (m.reward.p ? m.reward.p + "pt " : "") + (m.reward.t ? "🎫×" + m.reward.t : "") + "<br>" + m.claimCount + " / " + m.targetCount + "（" + pct(m.claimCount, m.targetCount) + "%）" : "—"}</td>
                 <td>${m.expiresAt ? formatDateTime(m.expiresAt) : "なし"}</td>
                 <td>${st || `<button class="btn danger small" onclick="revokeMsg('${escapeAttr(m.id)}')">取り消し</button>`}</td></tr>`;
-        }).join("") || '<tr><td colspan="6" style="color:#999;">送信履歴はありません</td></tr>';
-    }).catch(e => { document.getElementById("ms-tbody").innerHTML = '<tr><td colspan="6" style="color:#e94560;">履歴を取得できませんでした：' + escapeHtml(giftErrText(e)) + '</td></tr>'; });
+        }).join("") || '<tr><td colspan="7" style="color:#999;">送信履歴はありません</td></tr>';
+    }).catch(e => { document.getElementById("ms-tbody").innerHTML = '<tr><td colspan="7" style="color:#e94560;">履歴を取得できませんでした：' + escapeHtml(giftErrText(e)) + '</td></tr>'; });
 }
 function revokeMsg(id) {
     if (!confirm("このメッセージを取り消します（生徒の画面から消えます）。よろしいですか？")) return;

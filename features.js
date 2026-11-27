@@ -1,4 +1,4 @@
-// features.js ver.06.01 : メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
+// features.js ver.06.02 : プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
 //
 // 【運用ルール（ver.06.00〜）】 index.html は今後編集しない。画面の変更・機能追加はすべてこのファイルに書く。
 //   ・バージョンを変えるときは、下の APP_VERSION だけを書き換える（画面表示・タイトル・Service Workerのキャッシュ名に反映される）
@@ -8,7 +8,7 @@
 (function () {
 "use strict";
 const $ = id => document.getElementById(id);
-const APP_VERSION = "06.01";   // ★ 公開のたびに、ここだけを変更する
+const APP_VERSION = "06.02";   // ★ 公開のたびに、ここだけを変更する
 const RW = [55, 30, 12, 3], RN = ["N", "R", "SR", "SSR"];
 const RCOL = { N: "#4a90e2", R: "#c0c8d4", SR: "#f5c542", SSR: "#ff5fd2" };
 const RNG = { // [最小, 最大, 刻み]
@@ -209,7 +209,6 @@ function renderHome() {
   let h = readyN ? `<div class="fx-banner ready">🎁 受け取れる報酬が <b>${readyN}</b> 件あります！</div>`
     : `<div class="fx-banner">${allDone && m.bonus ? "✨ 今日のミッションは全部クリア！" : "💪 ミッションに挑戦して報酬をゲットしよう"}</div>`;
   h += `<div>🎫 ガチャチケット: <b>${userLog.tickets}</b> 枚</div>
-  ${giftBtnHtml()}
   <div style="margin-top:10px;font-weight:bold;color:var(--secondary-color)">📅 今週のログインボーナス</div>
   <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:6px 0;text-align:center;font-size:11px">` +
   LB.map((r, i) => `<div style="padding:5px 0;border-radius:6px;background:${i < s.stamps ? "var(--success-color)" : "rgba(255,255,255,.1)"}">${i + 1}日<br>${i < s.stamps ? "✔" : r.t ? "🎫" : r.p}</div>`).join("") +
@@ -229,7 +228,6 @@ function renderHome() {
     : `<button class="btn btn-sub" disabled>全達成ボーナス +${BONUS_ALL}pt（3つ達成で解放）</button>`;
   c.innerHTML = h;
   updateBadges();
-  giftFetch(false).then(() => { const b = $("fx-gift-btn"); if (b) b.outerHTML = giftBtnHtml(); updateBadges(); });
 }
 const _cs = changeScreen;
 changeScreen = function (id) {
@@ -244,78 +242,6 @@ changeScreen = function (id) {
     if (nav) { nav.style.display = isTab ? "block" : "none"; nav.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.s === id)); }
     if (isTab) updateBadges();
   } catch (e) { console.error(e); }
-};
-
-/* ================= プレゼントボックス ================= */
-const G = { list: null, at: 0, busy: false };
-const rewardText = r => [r && r.p ? r.p + "pt" : "", r && r.t ? "🎫×" + r.t : ""].filter(Boolean).join(" ");
-function giftBtnHtml() {
-  const n = G.list ? G.list.filter(g => !g.claimed).length : 0;
-  return `<button class="btn btn-sub ${n ? "fx-ready" : ""}" id="fx-gift-btn" onclick="fxGiftOpen()">🎁 プレゼントボックス${n ? `（未受取 <b style="color:var(--secondary-color)">${n}</b> 件）` : ""}</button>`;
-}
-function giftFetch(force) {
-  if (!sessionToken || !stateSyncOk) return Promise.resolve();   // 進捗を同期できていない間は受け取らせない（上書き防止）
-  if (!force && G.list && Date.now() - G.at < 20000) return Promise.resolve();
-  return requestSheet({ action: "giftList", token: sessionToken }, 10000).then(r => {
-    if (r && r.result === "success") { G.list = r.gifts || []; G.at = Date.now(); }
-  }).catch(() => {});
-}
-function giftRender(msg) {
-  const m = $("fx-gift-modal"); if (!m) return;
-  const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  let h = '<div style="background:var(--panel-color);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:80vh;overflow:auto"><h2 style="margin:0 0 10px">🎁 プレゼントボックス</h2>';
-  if (!stateSyncOk) h += '<p style="color:var(--danger-color);font-size:13px">進捗をサーバーと同期できていないため、今は受け取れません。ホームの「今すぐ同期を確認」を押してください。</p>';
-  else if (!G.list) h += '<p style="color:#aaa;font-size:13px">読み込めませんでした。電波の良い場所でもう一度お試しください。</p>';
-  else {
-    const open = G.list.filter(g => !g.claimed), done = G.list.filter(g => g.claimed).slice(0, 5);
-    if (!open.length) h += '<p style="color:#aaa;font-size:13px">未受取のプレゼントはありません。</p>';
-    if (open.length > 1) h += '<button class="btn" onclick="fxGiftAll()">まとめて全部受け取る</button>';
-    const card = (g, dim) => `<div style="background:rgba(255,255,255,.08);border-radius:10px;padding:10px;margin:8px 0;${dim ? "opacity:.5" : ""}">
-      <div style="font-weight:bold">${esc(g.title)}</div>
-      ${g.message ? `<div style="font-size:13px;color:#ccc">${esc(g.message)}</div>` : ""}
-      <div style="margin:4px 0;color:var(--secondary-color)">${esc(rewardText(g.reward))}</div>
-      <div style="font-size:11px;color:#999">期限 ${new Date(g.expiresAt).toLocaleDateString("ja-JP")}</div>
-      ${dim ? '<div style="font-size:12px">受取済み</div>' : `<button class="btn" style="margin-top:6px" onclick="fxGiftClaim('${esc(g.id)}')">受け取る</button>`}</div>`;
-    h += open.map(g => card(g, false)).join("") + done.map(g => card(g, true)).join("");
-  }
-  if (msg) h += `<p style="text-align:center;font-weight:bold">${esc(msg)}</p>`;
-  m.innerHTML = h + '<button class="btn" style="background:#555" onclick="document.getElementById(\'fx-gift-modal\').remove()">閉じる</button></div>';
-}
-window.fxGiftOpen = function () {
-  let m = $("fx-gift-modal");
-  if (!m) {
-    m = document.createElement("div"); m.id = "fx-gift-modal";
-    m.style.cssText = "position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px";
-    m.onclick = e => { if (e.target === m) m.remove(); };
-    document.body.appendChild(m);
-  }
-  giftRender("読み込み中…"); giftFetch(true).then(() => giftRender());
-};
-function claimOne(g) {   // 受け取り記録の成功後に付与して、すぐ保存する（二重受取はサーバー側で防止）
-  return requestSheet({ action: "giftClaim", token: sessionToken, giftId: g.id }, 10000).then(r => {
-    if (r && r.result === "success") {
-      grant({ p: Number(r.reward && r.reward.p) || 0, t: Number(r.reward && r.reward.t) || 0 });
-      ensure(); userLog.appliedGifts = userLog.appliedGifts.concat(g.id).slice(-200);
-      g.claimed = true; commit(); return "ok";
-    }
-    if (r && r.message === "already_claimed") { g.claimed = true; return "already"; }
-    if (r && r.message === "not_available") { G.list = G.list.filter(x => x !== g); return "gone"; }
-    return "err";
-  }).catch(() => "err");
-}
-const claimMsg = { ok: "受け取りました！", already: "すでに受け取り済みです", gone: "期限切れか取り消されたプレゼントです", err: "通信できませんでした。もう一度お試しください" };
-window.fxGiftClaim = async function (id) {
-  if (G.busy || !stateSyncOk) return;
-  const g = (G.list || []).find(x => x.id === id && !x.claimed); if (!g) return;
-  G.busy = true; const r = await claimOne(g); G.busy = false;
-  giftRender(claimMsg[r]); renderHome();
-};
-window.fxGiftAll = async function () {
-  if (G.busy || !stateSyncOk) return;
-  G.busy = true; let ok = 0, bad = 0;
-  for (const g of (G.list || []).filter(x => !x.claimed)) { const r = await claimOne(g); if (r === "ok") ok++; else if (r === "err") bad++; }
-  G.busy = false;
-  giftRender(ok + "件受け取りました" + (bad ? "（" + bad + "件は通信エラー。もう一度お試しください）" : "")); renderHome();
 };
 
 /* ================= 共通：スタイル・トースト ================= */
@@ -340,6 +266,8 @@ window.fxGiftAll = async function () {
 .fx-msgcard.unread{border-left:4px solid var(--secondary-color)}
 .fx-msgprev{font-size:12px;color:#aaa;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fx-msgbody{font-size:14px;margin-top:8px;line-height:1.6;word-break:break-word}
+.fx-msgcard.got{opacity:.6}
+.fx-rwrow{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;color:var(--secondary-color);font-size:14px}
 .fx-new{background:var(--danger-color);color:#fff;font-size:10px;border-radius:6px;padding:1px 5px}
 .fx-imp{background:#b36b00;color:#fff;font-size:10px;border-radius:6px;padding:1px 5px}
 #fx-toast{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:95;background:#1a1a2e;border:2px solid var(--secondary-color);color:#fff;font-weight:bold;padding:10px 18px;border-radius:24px;box-shadow:0 6px 20px rgba(0,0,0,.5)}
@@ -364,20 +292,25 @@ function fxModal(id, html) {
   return m;
 }
 
-/* ================= メッセージ（講師→生徒・一方通行） ================= */
-const MSG = { list: null, at: 0, open: null };
-const msgUnread = () => MSG.list ? MSG.list.filter(x => !x.read).length : 0;
+/* ================= メッセージ（講師→生徒）＋ 報酬の受け取り ================= */
+const MSG = { list: null, at: 0, open: null, busy: false };
+const rewardText = r => [r && r.p ? r.p + "pt" : "", r && r.t ? "🎫×" + r.t : ""].filter(Boolean).join(" ");
+const hasReward = g => !!(g.reward && (g.reward.p || g.reward.t));
+const msgTodo = g => !g.read || (hasReward(g) && !g.claimed);       // 未読、または報酬が未受取
+const msgTodoN = () => MSG.list ? MSG.list.filter(msgTodo).length : 0;
+const msgRewardOpen = () => MSG.list ? MSG.list.filter(g => hasReward(g) && !g.claimed) : [];
 function msgDot() {
-  const n = msgUnread(), d = $("hm-maildot"), b = $("hm-mail");
+  const n = msgTodoN(), d = $("hm-maildot"), b = $("hm-mail");
   if (d) { d.textContent = n > 9 ? "9+" : n; d.style.display = n ? "" : "none"; }
   if (b) b.classList.toggle("has", n > 0);
 }
 function msgFetch(force) {
   if (!sessionToken) return Promise.resolve();
   if (!force && MSG.list && Date.now() - MSG.at < 60000) { msgDot(); return Promise.resolve(); }
+  const key = g => (hasReward(g) && !g.claimed ? 2 : 0) + (g.important ? 1 : 0);
   return requestSheet({ action: "messageList", token: sessionToken }, 10000).then(r => {
     if (r && r.result === "success") {
-      MSG.list = (r.messages || []).sort((a, b) => (b.important ? 1 : 0) - (a.important ? 1 : 0) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      MSG.list = (r.messages || []).sort((a, b) => key(b) - key(a) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
       MSG.at = Date.now();
     }
   }).catch(() => {}).then(msgDot);
@@ -387,27 +320,61 @@ function msgMarkRead(ids) {
   msgDot();
   if (ids.length) requestSheet({ action: "messageRead", token: sessionToken, ids: ids }, 10000).catch(() => {});
 }
-function msgRender() {
+function msgRender(note) {
   if (!$("fx-msg-modal")) return;
   let h = '<h2 style="margin:0 0 10px">✉️ メッセージ</h2>';
   if (!MSG.list) h += '<p style="color:#aaa;font-size:13px">読み込めませんでした。電波の良い場所でもう一度お試しください。</p>';
   else if (!MSG.list.length) h += '<p style="color:#aaa;font-size:13px">届いているメッセージはありません。</p>';
   else {
-    if (msgUnread() > 1) h += '<button class="btn btn-sub" onclick="fxMsgAllRead()">すべて既読にする</button>';
+    const rw = msgRewardOpen().length, un = MSG.list.filter(x => !x.read).length;
+    if (rw && !stateSyncOk) h += '<p style="color:var(--danger-color);font-size:13px">進捗をサーバーと同期できていないため、今は報酬を受け取れません。ホームの「今すぐ同期を確認」を押してください。</p>';
+    if (rw > 1) h += `<button class="btn ${stateSyncOk ? "fx-ready" : ""}" ${stateSyncOk ? "" : "disabled"} onclick="fxMsgClaimAll()">🎁 報酬をまとめて全部受け取る</button>`;
+    if (un > 1) h += '<button class="btn btn-sub" onclick="fxMsgAllRead()">すべて既読にする</button>';
     h += MSG.list.map(g => {
-      const open = MSG.open === g.id, dt = new Date(g.createdAt).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" });
-      return `<div class="fx-msgcard ${g.read ? "" : "unread"}" onclick="fxMsgToggle('${esc2(g.id)}')">
+      const open = MSG.open === g.id, dt = new Date(g.createdAt).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" }), has = hasReward(g);
+      const rwRow = !has ? "" : `<div class="fx-rwrow"><span>🎁 ${esc2(rewardText(g.reward))}</span>` + (g.claimed ? '<span style="font-size:12px">✔ 受取済み</span>'
+        : `<button class="btn btn-sub fx-mbtn ${stateSyncOk ? "fx-ready" : ""}" ${stateSyncOk ? "" : "disabled"} onclick="event.stopPropagation();fxMsgClaim('${esc2(g.id)}')">🎁 受け取る</button>`) + "</div>";
+      return `<div class="fx-msgcard ${g.read ? "" : "unread"} ${has && g.claimed ? "got" : ""}" onclick="fxMsgToggle('${esc2(g.id)}')">
         <div style="display:flex;gap:6px;align-items:center">${g.read ? "" : '<span class="fx-new">NEW</span>'}${g.important ? '<span class="fx-imp">📌重要</span>' : ""}<b style="flex:1;min-width:0">${esc2(g.title)}</b><span style="font-size:11px;color:#999">${dt}</span></div>
-        ${open ? `<div class="fx-msgbody">${linkify(g.body)}</div>` : `<div class="fx-msgprev">${esc2(String(g.body || "").replace(/\s+/g, " ").slice(0, 40))}</div>`}</div>`;
+        ${open ? `<div class="fx-msgbody">${linkify(g.body)}</div>` : `<div class="fx-msgprev">${esc2(String(g.body || "").replace(/\s+/g, " ").slice(0, 40))}</div>`}${rwRow}</div>`;
     }).join("");
   }
+  if (note) h += `<p style="text-align:center;font-weight:bold">${esc2(note)}</p>`;
   fxModal("fx-msg-modal", h);
 }
-window.fxMsgOpen = function () { msgRender0(); msgFetch(true).then(msgRender); };
-function msgRender0() { fxModal("fx-msg-modal", ""); msgRender(); }
+window.fxMsgOpen = function () { fxModal("fx-msg-modal", ""); msgRender(); msgFetch(true).then(() => msgRender()); };
 window.fxMsgToggle = function (id) { MSG.open = MSG.open === id ? null : id; if (MSG.open) msgMarkRead([id]); msgRender(); };
 window.fxMsgAllRead = function () { msgMarkRead((MSG.list || []).filter(x => !x.read).map(x => x.id)); msgRender(); };
 document.addEventListener("visibilitychange", () => { if (!document.hidden && currentStudent) msgFetch(false); });
+
+// 報酬の受け取り：受け取り記録の成功後に付与して、すぐ保存する（二重受取はサーバー側で防止）
+function msgClaimOne(g) {
+  return requestSheet({ action: "messageClaim", token: sessionToken, messageId: g.id }, 10000).then(r => {
+    if (r && r.result === "success") {
+      grant({ p: Number(r.reward && r.reward.p) || 0, t: Number(r.reward && r.reward.t) || 0 });
+      ensure(); userLog.appliedGifts = userLog.appliedGifts.concat(g.id).slice(-200);
+      g.claimed = true; commit(); msgMarkRead([g.id]); return "ok";
+    }
+    if (r && r.message === "already_claimed") { g.claimed = true; msgMarkRead([g.id]); return "already"; }
+    if (r && r.message === "not_available") { MSG.list = MSG.list.filter(x => x !== g); return "gone"; }
+    return "err";
+  }).catch(() => "err");
+}
+const claimMsg = { ok: "受け取りました！", already: "すでに受け取り済みです", gone: "期限切れか取り消された報酬です", err: "通信できませんでした。もう一度お試しください" };
+window.fxMsgClaim = async function (id) {
+  if (MSG.busy || !stateSyncOk) return;
+  const g = (MSG.list || []).find(x => x.id === id && hasReward(x) && !x.claimed); if (!g) return;
+  MSG.busy = true; const r = await msgClaimOne(g); MSG.busy = false;
+  msgDot(); msgRender(claimMsg[r]); renderHome();
+  if (r === "ok") fxToast("🎁 " + rewardText(g.reward) + " 獲得！");
+};
+window.fxMsgClaimAll = async function () {
+  if (MSG.busy || !stateSyncOk) return;
+  MSG.busy = true; let ok = 0, bad = 0;
+  for (const g of msgRewardOpen()) { const r = await msgClaimOne(g); if (r === "ok") ok++; else if (r === "err") bad++; }
+  MSG.busy = false;
+  msgDot(); msgRender(ok + "件受け取りました" + (bad ? "（" + bad + "件は通信エラー。もう一度お試しください）" : "")); renderHome();
+};
 
 /* ================= バグ報告 ================= */
 const BUG_CATS = ["表示がおかしい", "動かない・止まる", "問題や答えが間違っている", "ポイント・ガチャ・ミッション", "ランキング", "その他"];
@@ -543,7 +510,6 @@ function updateBadges() {
     if (s.last !== gameDay() && s.stamps < 7) n++;
     ds.forEach(d => { const ok = (m.p[d.m] || 0) >= d.n; if (ok) done++; if (ok && !m.claimed[d.id]) n++; });
     if (!m.bonus && ds.every(d => m.claimed[d.id])) n++;
-    n += G.list ? G.list.filter(g => !g.claimed).length : 0;
     setBadge("tb-mission", n > 9 ? "9+" : n || "");
     setBadge("tb-menu", !stateSyncOk ? "!" : "");
     const ms = $("hm-mis");
