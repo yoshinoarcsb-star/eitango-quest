@@ -1,4 +1,4 @@
-// features.js ver.06.03 : 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
+// features.js ver.06.04 : 冒険タブに期間限定ダンジョン（専用ランキング・限定ミッション） / 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
 //
 // 【運用ルール（ver.06.00〜）】 index.html は今後編集しない。画面の変更・機能追加はすべてこのファイルに書く。
 //   ・バージョンを変えるときは、下の APP_VERSION だけを書き換える（画面表示・タイトル・Service Workerのキャッシュ名に反映される）
@@ -8,7 +8,7 @@
 (function () {
 "use strict";
 const $ = id => document.getElementById(id);
-const APP_VERSION = "06.03";   // ★ 公開のたびに、ここだけを変更する
+const APP_VERSION = "06.04";   // ★ 公開のたびに、ここだけを変更する
 const RW = [55, 30, 12, 3], RN = ["N", "R", "SR", "SSR"];
 const RCOL = { N: "#4a90e2", R: "#c0c8d4", SR: "#f5c542", SSR: "#ff5fd2" };
 const RNG = { // [最小, 最大, 刻み]
@@ -821,6 +821,271 @@ buildRemember();
   const go = () => setTimeout(autoLogin, 0);      // index.html の onload（ピックアップ先読み）のあとに実行
   if (document.readyState === "complete") go(); else window.addEventListener("load", go);
 })();
+
+/* ================= 期間限定ダンジョン（ver.06.04） =================
+   ・ダンジョンの定義（固定の単語リスト・限定ミッション）はサーバーの events テーブルにあり、管理画面から作成する
+   ・プレイは既存の「準備→クイズ→リザルト」をそのまま使う。入るときだけ courseData に仮の単元（学年名「イベント」）を差し込み、
+     通常画面（ホーム・冒険・ミッション等）に戻るときに取り除く（完了単語数・バッジ・「続きから」に混ざらないようにするため）
+   ・学習記録に eventId を付けて保存し、ランキング・限定ミッションの進捗はサーバーが event_id 付きの記録から集計する
+   ・正答回数は テスト・タイピング のみ（練習は含めない）。ハイスコアはテストモードのみ（通常ランキングと同じ） */
+const EV = { list: null, at: 0, busyList: null, active: null, injected: false, unit: "", mis: {}, rank: {}, rankEvent: null, rb: "volume", rs: "grade", busy: false };
+const EV_GRADE = "イベント";
+const EV_PLAY = ["screen-ready", "screen-quiz", "screen-result", "screen-wordlist"];   // プレイ中の画面（ここでは仮の単元を残す）
+const EV_BOARDS = [
+  ["volume", "正答回数", "ダンジョンでの正解数の合計（テスト・タイピング。練習は含みません）", v => v + "問"],
+  ["scoreItem", "スコア(有)", "テストモードの最高スコア（アイテム込み）", v => Number(v).toLocaleString() + "点"],
+  ["scoreRaw", "スコア(無)", "テストモードの最高スコア（アイテム効果なし）", v => Number(v).toLocaleString() + "点"]];
+const evOpenList = () => (EV.list || []).filter(e => !e.endAt || Date.parse(e.endAt) > Date.now());
+function evLeft(ev) {
+  if (!ev.endAt) return "開催中";
+  const ms = Date.parse(ev.endAt) - Date.now(); if (ms <= 0) return "終了";
+  const d = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5);
+  return d > 0 ? `あと${d}日${h}時間` : `あと${h}時間`;
+}
+function evClaimableN() {
+  let n = 0;
+  evOpenList().forEach(ev => { const c = EV.mis[ev.id]; if (c) c.list.forEach(m => { if (!m.claimed && m.progress >= m.target) n++; }); });
+  return n;
+}
+(function () {
+  const st = document.createElement("style");
+  st.textContent = `
+.fx-evcard{background:linear-gradient(135deg,#6e2a2a,#7a4a1a);border:2px solid #ff9a4d;border-radius:12px;padding:12px;margin-bottom:12px}
+.fx-evcard .fx-evt{font-size:12px;color:#ffd0a0;margin-bottom:4px}
+.fx-evcard .btn{margin:6px 0 0}
+.fx-evhome{display:none;background:rgba(255,120,60,.18);border:2px solid #ff9a4d;border-radius:10px;padding:9px 10px;margin:8px 0;font-size:13px;cursor:pointer}`;
+  document.head.appendChild(st);
+})();
+
+/* ---- 開催中のダンジョンを取得（60秒キャッシュ） ---- */
+function evFetch(force) {
+  if (!sessionToken || !currentStudent) return Promise.resolve();
+  if (!force && EV.list && Date.now() - EV.at < 60000) return Promise.resolve();
+  if (EV.busyList) return EV.busyList;
+  EV.busyList = requestSheet({ action: "eventList", token: sessionToken }, 10000).then(r => {
+    if (r && r.result === "success") { EV.list = r.events || []; EV.at = Date.now(); }
+  }).catch(() => {}).then(() => { EV.busyList = null; });
+  return EV.busyList;
+}
+function evMisFetch(force) {
+  const ps = evOpenList().filter(e => (e.missions || []).length).map(ev => {
+    const c = EV.mis[ev.id];
+    if (!force && c && Date.now() - c.at < 30000) return null;
+    return requestSheet({ action: "eventMissions", token: sessionToken, eventId: ev.id }, 10000).then(r => {
+      if (r && r.result === "success") EV.mis[ev.id] = { list: r.missions || [], at: Date.now() };
+    }).catch(() => {});
+  }).filter(Boolean);
+  return Promise.all(ps);
+}
+function evRefresh() {
+  if (!currentStudent || !sessionToken) return;
+  return evFetch(false).then(() => { renderEventCards(); renderEventHome(); renderEvMis(); return evMisFetch(false); })
+    .then(() => { renderEventCards(); renderEventHome(); renderEvMis(); updateBadges(); }).catch(() => {});
+}
+
+/* ---- 仮の単元の差し込み／取り外し ---- */
+function evEject() {
+  if (EV.injected && EV.unit) delete courseData[EV.unit];
+  EV.injected = false; EV.active = null; EV.unit = "";
+}
+function evInject(ev) {
+  evEject();
+  EV.active = ev; EV.unit = "🔥 " + ev.title;
+  const words = (ev.words || []).map(w => ({ id: w.id, english: w.en, japanese: w.ja, sentence: "" }));
+  courseData[EV.unit] = courseData[EV.unit] || {};
+  courseData[EV.unit][EV_GRADE] = words;
+  EV.injected = true;
+}
+window.fxEvEnter = function (id) {
+  const ev = evOpenList().find(e => e.id === id);
+  if (!ev || (ev.words || []).length < 4) return;
+  evInject(ev);
+  selectedGrade = EV_GRADE; selectedUnit = EV.unit; readyBackScreen = "screen-gradeTop";
+  setupReadyScreen();
+};
+
+/* ---- 冒険タブのカード ---- */
+function renderEventCards() {
+  const scr = $("screen-gradeTop"); if (!scr || !currentStudent) return;
+  let box = $("fx-evbox");
+  if (!box) {
+    box = document.createElement("div"); box.id = "fx-evbox";
+    const h = scr.querySelector("h2"); if (h) h.insertAdjacentElement("afterend", box); else scr.insertBefore(box, scr.firstChild);
+  }
+  const list = evOpenList();
+  box.innerHTML = list.map(ev => {
+    const c = EV.mis[ev.id], hasM = (ev.missions || []).length > 0;
+    const claim = c ? c.list.filter(m => !m.claimed && m.progress >= m.target).length : 0;
+    const n = ev.runCount > 0 ? Math.min(ev.runCount, ev.words.length) : ev.words.length;
+    const id = esc2(ev.id);
+    return `<div class="fx-evcard">
+      <div class="fx-evt">🔥 期間限定ダンジョン <span class="badge-tag" style="background:#ff9a4d;color:#2a1500;font-weight:bold">${esc2(evLeft(ev))}</span></div>
+      <div style="font-weight:bold;font-size:18px">${esc2(ev.title)}</div>
+      ${ev.description ? `<div style="font-size:13px;color:#ffe3c4;margin-top:2px">${esc2(ev.description)}</div>` : ""}
+      <div style="font-size:12px;color:#ffd0a0;margin-top:4px">全${ev.words.length}語から${n}問出題 ・ 練習／テスト／タイピング</div>
+      <button type="button" class="btn" style="background:#ff9a4d;color:#2a1500" onclick="fxEvEnter('${id}')">⚔ 挑戦する</button>
+      <div class="grid"><button type="button" class="btn btn-sub" onclick="fxEvRank('${id}')">🏆 ランキング</button>
+      <button type="button" class="btn btn-sub ${claim ? "fx-ready" : ""}" onclick="fxEvMis()" ${hasM ? "" : "disabled"}>🎯 限定ミッション${claim ? "（受取" + claim + "）" : ""}</button></div>
+      <div style="font-size:11px;color:#c9a27a;margin-top:6px">※正答回数は、テスト・タイピングの正解数で集計されます（練習は含みません）</div></div>`;
+  }).join("");
+}
+function renderEventHome() {
+  const home = $("screen-home"), anchor = $("hm-mis"); if (!home || !anchor || !currentStudent) return;
+  let b = $("fx-evhome");
+  if (!b) { b = document.createElement("div"); b.id = "fx-evhome"; b.className = "fx-evhome"; b.onclick = () => changeScreen("screen-gradeTop"); home.insertBefore(b, anchor); }
+  const list = evOpenList();
+  if (!list.length) { b.style.display = "none"; return; }
+  const n = evClaimableN();
+  b.style.display = "block";
+  b.innerHTML = `🔥 期間限定ダンジョン開催中：<b>${esc2(list[0].title)}</b>${list.length > 1 ? " ほか" + (list.length - 1) + "件" : ""}（${esc2(evLeft(list[0]))}）${n ? ` <span class="fx-new">受取${n}</span>` : ""} ▶`;
+}
+
+/* ---- ダンジョン限定ミッション（ミッションタブの上に表示） ---- */
+function renderEvMis() {
+  const body = $("fx-mission-body"); if (!body || !currentStudent) return;
+  let box = $("fx-ev-mis");
+  if (!box) { box = document.createElement("div"); box.id = "fx-ev-mis"; body.insertBefore(box, body.firstChild); }
+  box.innerHTML = evOpenList().filter(ev => (ev.missions || []).length).map(ev => {
+    const c = EV.mis[ev.id];
+    let h = `<div class="stats-box" style="margin-bottom:10px"><div style="margin-bottom:6px;font-weight:bold;color:var(--secondary-color)">🔥 ${esc2(ev.title)} 限定ミッション</div>`;
+    if (!c) h += '<div style="font-size:12px;color:#aaa">読み込み中…</div>';
+    else c.list.forEach(m => {
+      const done = m.progress >= m.target, got = !!m.claimed, rw = rewardText(m.reward);
+      const btn = got ? '<button class="btn btn-sub fx-mbtn" disabled>✔ 受取済</button>'
+        : done ? `<button class="btn btn-sub fx-mbtn ${stateSyncOk ? "fx-ready" : ""}" ${stateSyncOk ? "" : "disabled"} onclick="fxEvClaim('${esc2(ev.id)}','${esc2(m.id)}')">🎁 受け取る ${esc2(rw)}</button>`
+        : `<button class="btn btn-sub fx-mbtn" disabled>${esc2(rw)}</button>`;
+      h += `<div class="fx-mis ${got ? "got" : done ? "ready" : ""}"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px"><span>${got ? "✅ " : ""}${esc2(m.title)}（${m.progress}/${m.target}）</span>${btn}</div>
+        <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, m.progress / m.target * 100)}%"></div></div></div>`;
+    });
+    return h + "</div>";
+  }).join("");
+}
+window.fxEvMis = function () { changeScreen("screen-missions"); window.scrollTo(0, 0); };
+window.fxEvClaim = async function (eid, mid) {
+  if (EV.busy || !stateSyncOk) return;
+  EV.busy = true; let res = "err", rw = null;
+  try {
+    const r = await requestSheet({ action: "eventMissionClaim", token: sessionToken, eventId: eid, missionId: mid }, 10000);
+    if (r && r.result === "success") {   // 受取記録の成功後に付与してすぐ保存（二重受取はサーバー側で防止）
+      rw = r.reward; grant({ p: Number(rw && rw.p) || 0, t: Number(rw && rw.t) || 0 });
+      ensure(); userLog.appliedGifts = userLog.appliedGifts.concat(eid + ":" + mid).slice(-200);
+      commit(); res = "ok";
+    } else if (r && r.message === "already_claimed") res = "already";
+    else if (r && r.message === "not_achieved") res = "no";
+    else if (r && r.message === "not_available") res = "gone";
+  } catch (e) {}
+  EV.busy = false;
+  const c = EV.mis[eid], m = c && c.list.find(x => x.id === mid);
+  if (m && (res === "ok" || res === "already")) m.claimed = true;
+  renderEvMis(); renderEventCards(); renderEventHome(); renderHome(); updateBadges();
+  fxToast(res === "ok" ? "🎁 " + rewardText(rw) + " 獲得！" : ({ already: "すでに受け取り済みです", no: "まだ達成していません", gone: "このミッションは受け取れません", err: "通信できませんでした。もう一度お試しください" })[res]);
+};
+const _ubE = updateBadges;
+updateBadges = function () {      // ミッションタブのバッジに、限定ミッションの受取可能数を足す
+  _ubE.apply(this, arguments);
+  try {
+    const n = evClaimableN(), el = $("tb-mission"); if (!el || !n) return;
+    const cur = el.textContent === "9+" ? 9 : (parseInt(el.textContent, 10) || 0), t = cur + n;
+    setBadge("tb-mission", t > 9 ? "9+" : t);
+  } catch (e) {}
+};
+
+/* ---- ダンジョンのランキング画面 ---- */
+(function () {
+  const d = document.createElement("div"); d.id = "screen-evrank"; d.className = "screen";
+  d.innerHTML = '<h2>🏆 ダンジョンランキング</h2><div id="fx-evr-title" style="text-align:center;font-weight:bold;margin-bottom:8px"></div>' +
+    '<div id="fx-evr-tabs" class="rk-tabs" style="grid-template-columns:1fr 1fr 1fr"></div>' +
+    '<div id="fx-evr-desc" style="font-size:12px;color:#aaa;text-align:center;margin-bottom:8px"></div>' +
+    '<div id="fx-evr-scope" style="display:none;gap:6px;margin-bottom:8px"></div>' +
+    '<div id="fx-evr-notice" style="display:none;margin-bottom:10px;padding:8px;border-radius:6px;background:rgba(255,255,255,.1);font-size:12px;color:#ddd;text-align:center"></div>' +
+    '<div id="fx-evr-list"></div><div id="fx-evr-msg" style="text-align:center;font-size:13px;min-height:18px;margin:8px 0"></div>' +
+    '<button type="button" class="btn btn-sub" id="fx-evr-refresh" onclick="fxEvRankLoad(true)">🔄 最新の順位を取得</button>' +
+    '<button type="button" class="btn" style="background:#555" onclick="changeScreen(\'screen-gradeTop\')">戻る</button>';
+  $("app-container").appendChild(d);
+  try { SCREEN_DEPTH["screen-evrank"] = 2; } catch (e) {}
+})();
+window.fxEvRank = function (id) { EV.rankEvent = id; changeScreen("screen-evrank"); fxEvRankLoad(false); };
+window.fxEvRankTab = function (id) { EV.rb = id; renderEvRank(); };
+window.fxEvRankScope = function (id) { EV.rs = id; renderEvRank(); };
+window.fxEvRankLoad = function (force) {
+  const id = EV.rankEvent; if (!id || !sessionToken) return;
+  const c = EV.rank[id], msg = $("fx-evr-msg"), btn = $("fx-evr-refresh");
+  renderEvRank();
+  if (!force && c && Date.now() - c.at < 60000) return;
+  msg.style.color = "#aaa"; msg.innerText = "読み込み中…"; btn.disabled = true;
+  requestSheet({ action: "eventRanking", token: sessionToken, eventId: id }, 15000).then(r => {
+    if (!r || r.result !== "success") throw new Error("bad");
+    EV.rank[id] = { at: Date.now(), data: r }; msg.innerText = ""; renderEvRank();
+  }).catch(() => {
+    msg.style.color = "var(--danger-color)"; msg.innerText = "⚠ ランキングを取得できませんでした。電波の良い場所でもう一度お試しください";
+  }).then(() => { btn.disabled = false; });
+};
+function renderEvRank() {
+  const ev = (EV.list || []).find(x => x.id === EV.rankEvent), c = EV.rank[EV.rankEvent];
+  const tab = EV_BOARDS.find(b => b[0] === EV.rb) || EV_BOARDS[0];
+  $("fx-evr-title").textContent = ev ? "🔥 " + ev.title : "";
+  $("fx-evr-tabs").innerHTML = EV_BOARDS.map(b => `<div class="rk-tab${b[0] === tab[0] ? " active" : ""}" onclick="fxEvRankTab('${b[0]}')">${b[1]}</div>`).join("");
+  $("fx-evr-desc").textContent = tab[2];
+  const list = $("fx-evr-list"), sc = $("fx-evr-scope"), nt = $("fx-evr-notice");
+  if (!c) { list.innerHTML = ""; sc.style.display = "none"; nt.style.display = "none"; return; }
+  const d = c.data;
+  if (d.me && d.me.enabled === false) { nt.style.display = "block"; nt.innerText = "あなたは現在ランキングに参加していません（メニュー →「設定」でONにできます）"; } else nt.style.display = "none";
+  const board = d.boards[tab[0]], hasGrade = !!(board && board.grade), scope = hasGrade ? EV.rs : "all";
+  sc.style.display = hasGrade ? "flex" : "none";
+  sc.innerHTML = hasGrade ? [["grade", "同じ学年（" + escapeHtmlLocal(d.me.grade) + "）"], ["all", "全体"]].map(([id, label]) =>
+    `<div class="rk-tab${scope === id ? " active" : ""}" style="flex:1" onclick="fxEvRankScope('${id}')">${label}</div>`).join("") : "";
+  const cur = board && (scope === "grade" && board.grade ? board.grade : board.all);
+  if (!cur || cur.top.length === 0) { list.innerHTML = '<p style="text-align:center;color:#999">まだ記録がありません</p>'; return; }
+  const sub = r => `${r.school || "校舎未設定"} ・ ${r.grade || "学年未設定"}`;
+  let html = cur.top.map(r => rankRowHtml(r.rank, r.nickname, sub(r), tab[3](r.score), r.isMe)).join("");
+  if (cur.me && !cur.top.some(r => r.isMe)) html += '<div style="text-align:center;color:#777;margin:4px 0">⋮</div>' + rankRowHtml(cur.me.rank, cur.me.nickname, sub(cur.me), tab[3](cur.me.score), true);
+  else if (!cur.me && d.me && d.me.enabled !== false) html += '<p style="text-align:center;color:#999;font-size:13px">あなたはまだこの部門に記録がありません</p>';
+  list.innerHTML = html + `<p style="text-align:center;color:#777;font-size:11px">参加者 ${d.participants} 人</p>`;
+}
+
+/* ---- 既存関数への接続（既存コードは無変更） ---- */
+const _csE = changeScreen;
+changeScreen = function (id) {
+  if (EV.injected && !EV_PLAY.includes(id)) evEject();   // プレイ画面以外へ移るときに仮の単元を取り除く
+  _csE.apply(this, arguments);
+  try { if (id === "screen-gradeTop" || id === "screen-home" || id === "screen-missions") evRefresh(); } catch (e) {}
+};
+const _buE = backToUnitSelect;
+backToUnitSelect = function () { if (EV.injected) { changeScreen("screen-gradeTop"); return; } return _buE.apply(this, arguments); };
+const _bgE = backToGradeSelect;
+backToGradeSelect = function () { if (EV.injected) { changeScreen("screen-gradeTop"); return; } return _bgE.apply(this, arguments); };
+const _sqE = startQuest;
+startQuest = function () {       // ダンジョンの挑戦は「続きから」の記録に残さない
+  const prev = userLog.lastPlay, r = _sqE.apply(this, arguments);
+  if (EV.injected) userLog.lastPlay = prev;
+  return r;
+};
+const _pqE = pickQuizWords;
+pickQuizWords = function () {    // 1回の出題数はイベントの設定（runCount。0なら全語）に合わせる
+  const list = _pqE.apply(this, arguments);
+  if (!EV.injected || !EV.active) return list;
+  const n = Number(EV.active.runCount) || 0;
+  return n > 0 && list.length > n ? list.slice(0, n) : list;
+};
+const _ssrE = sendSessionReliable;
+sendSessionReliable = function (p) {   // 学習記録にダンジョンの印を付ける（失敗時の再送キューにも残る）
+  if (EV.injected && EV.active && p && p.mode !== "live") p.eventId = EV.active.id;
+  return _ssrE.apply(this, arguments);
+};
+const _eqE = endQuest;
+endQuest = function () {
+  const r = _eqE.apply(this, arguments);
+  try {
+    if (EV.injected && EV.active) {
+      EV.rank = {}; Object.keys(EV.mis).forEach(k => { EV.mis[k].at = 0; });   // 次に開くとき最新を取り直す
+      const n = $("res-items");
+      if (n && !retryRun) n.innerText += "\n" + (currentMode === "practice"
+        ? "🔥 ダンジョンの練習記録です（正答回数・ランキングの対象外）"
+        : "🔥 ダンジョンの記録として保存されます");
+    }
+  } catch (e) {}
+  return r;
+};
 
 /* ================= PWA：Service Worker登録と更新通知 ================= */
 if ("serviceWorker" in navigator) {

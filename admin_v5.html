@@ -119,6 +119,7 @@
         <button onclick="switchTab('ranking')" id="tab-btn-ranking">ランキング</button>
         <button onclick="switchTab('aggregate')" id="tab-btn-aggregate">期間集計</button>
         <button onclick="switchTab('pickup')" id="tab-btn-pickup">ピックアップ単元</button>
+        <button onclick="switchTab('event')" id="tab-btn-event">期間限定ダンジョン</button>
         <button onclick="switchTab('message')" id="tab-btn-message">メッセージ</button>
         <button onclick="switchTab('bug')" id="tab-btn-bug">バグ報告</button>
     </div>
@@ -354,10 +355,40 @@
             </div>
         </div>
 
+        <!-- ============ プレゼント ============ -->
+        <div id="screen-gift" class="screen">
+            <div class="panel">
+                <h2>🎁 プレゼントを送る</h2>
+                <div class="count-note">対象は「送信ボタンを押した時点の生徒」で固定されます（後から登録した生徒には届きません）。校舎・学年・教材は未選択なら全員が対象です。生徒番号を入力した場合は、その番号だけが対象になります。</div>
+                <div class="pk-field"><b style="font-size:13px;">校舎</b><div id="gf-sc-checks"></div></div>
+                <div class="pk-field"><b style="font-size:13px;">学年</b><div id="gf-gr-checks"></div></div>
+                <div class="add-form">
+                    <label class="f">教材<select id="gf-tb" onchange="updateGiftPreview()"></select></label>
+                    <label class="f" style="flex:1;min-width:220px;">生徒番号を直接指定（空白・カンマ・改行区切り）<textarea id="gf-nums" rows="2" oninput="updateGiftPreview()" style="background:#0f1730;color:#fff;border:1px solid #444;border-radius:6px;padding:8px;"></textarea></label>
+                </div>
+                <div class="add-form" style="margin-top:10px;">
+                    <label class="f">タイトル<input type="text" id="gf-title" maxlength="40" style="width:200px;"></label>
+                    <label class="f">メッセージ<input type="text" id="gf-msg" maxlength="100" style="width:260px;"></label>
+                    <label class="f">ポイント<input type="number" id="gf-p" min="0" value="0" style="width:80px;"></label>
+                    <label class="f">チケット(枚)<input type="number" id="gf-t" min="0" value="0" style="width:80px;"></label>
+                    <label class="f">受取期限(日)<input type="number" id="gf-days" min="1" value="30" style="width:80px;"></label>
+                </div>
+                <div class="count-note" id="gf-preview" style="margin-top:10px;"></div>
+                <button class="btn" onclick="sendGift()">🎁 送信</button>
+                <div class="msg" id="gf-msgbox"></div>
+            </div>
+            <div class="panel">
+                <h2 style="font-size:15px;">送信履歴</h2>
+                <div class="table-wrap"><table>
+                    <thead><tr><th>送信日時</th><th>タイトル</th><th>内容</th><th>対象</th><th>受取</th><th>期限</th><th></th></tr></thead>
+                    <tbody id="gf-tbody"></tbody></table></div>
+            </div>
+        </div>
+
         <!-- ============ メッセージ ============ -->
         <div id="screen-message" class="screen">
             <div class="panel">
-                <h2>✉️ メッセージ・プレゼント（ポイント／チケット）を送る</h2>
+                <h2>✉️ メッセージ・プレゼントを送る</h2>
                 <div class="count-note">対象は「送信ボタンを押した時点の生徒」で固定されます。校舎・学年・教材が未選択なら全員が対象、生徒番号を入力した場合はその番号だけが対象です。本文中の https:// のURLは、生徒の画面でリンクになります。ポイント・チケットを入れると「報酬つき」になり、生徒はメッセージ内で受け取れます（報酬つきの場合、表示期間が受取期限になるので、0（ずっと）は選べません）。</div>
                 <div class="pk-field"><b style="font-size:13px;">校舎</b><div id="ms-sc-checks"></div></div>
                 <div class="pk-field"><b style="font-size:13px;">学年</b><div id="ms-gr-checks"></div></div>
@@ -402,6 +433,78 @@
         </div>
 
         <!-- ============ ピックアップ単元 ============ -->
+        <!-- ============ 期間限定ダンジョン ============ -->
+        <div id="screen-event" class="screen">
+            <div class="panel">
+                <h2>🔥 期間限定ダンジョンを作る</h2>
+                <div class="count-note">出題する単語は、ここで選んだものが「固定リスト」として保存されます（教材が違う生徒でも、全員が同じ問題に挑戦します）。単語は作成後に変更できません。</div>
+                <div class="add-form">
+                    <label class="f">タイトル<input type="text" id="ev-title" maxlength="40" style="width:220px;" placeholder="例：冬のスペル大会"></label>
+                    <label class="f" style="flex:1;min-width:220px;">説明（300文字まで）<input type="text" id="ev-desc" maxlength="300" style="width:100%;"></label>
+                </div>
+                <div class="add-form" style="margin-top:10px;">
+                    <label class="f">開始日時（空欄＝今すぐ）<input type="datetime-local" id="ev-start"></label>
+                    <label class="f">終了日時（空欄＝期限なし）<input type="datetime-local" id="ev-end"></label>
+                    <label class="f">1回の出題数（0＝全語）<input type="number" id="ev-run" min="0" max="100" value="10" style="width:90px;"></label>
+                </div>
+                <div class="pk-field" style="margin-top:10px;"><b style="font-size:13px;">対象の校舎（未選択＝全校舎）</b><div id="ev-sc-checks"></div></div>
+                <div class="pk-field"><b style="font-size:13px;">対象の学年（未選択＝全学年）</b><div id="ev-gr-checks"></div></div>
+
+                <h2 style="font-size:15px; margin-top:14px;">出題する単語</h2>
+                <div class="add-form">
+                    <label class="f">教材<select id="ev-tb" onchange="evBuildGrades()" style="width:130px;"></select></label>
+                    <label class="f">学年<select id="ev-grade" onchange="evBuildUnits()" style="width:120px;"></select></label>
+                    <button class="btn sub small" onclick="evUnitsAll(true)">すべて選ぶ</button>
+                    <button class="btn sub small" onclick="evUnitsAll(false)">解除</button>
+                    <button class="btn small" onclick="evAddWords()">＋ 選んだ単元の単語を追加</button>
+                    <button class="btn danger small" onclick="evClearWords()">追加した単語をクリア</button>
+                </div>
+                <div id="ev-units" style="margin-top:8px; max-height:160px; overflow:auto;"></div>
+                <div class="count-note" id="ev-words-info" style="margin-top:8px;"></div>
+
+                <h2 style="font-size:15px; margin-top:14px;">限定ミッション（最大10個・任意）</h2>
+                <div class="count-note">進捗はサーバーが、このダンジョンの学習記録から集計します。報酬は生徒が受け取るボタンを押したときに付与されます。</div>
+                <div id="ev-missions"></div>
+                <div class="add-form" style="margin-top:6px;">
+                    <button class="btn sub small" onclick="evAddMission()">＋ ミッションを追加</button>
+                    <button class="btn sub small" onclick="evMissionPreset()">おすすめセットを入れる</button>
+                </div>
+
+                <div style="margin-top:14px;">
+                    <button class="btn" onclick="evCreate()">🔥 ダンジョンを作成</button>
+                </div>
+                <div class="msg" id="ev-msg"></div>
+            </div>
+
+            <div class="panel">
+                <h2 style="font-size:15px;">登録済みのダンジョン</h2>
+                <div class="table-wrap" style="max-height:none;"><table>
+                    <thead><tr><th>状態</th><th>タイトル</th><th>期間</th><th>単語 / 出題</th><th>対象</th><th>ミッション</th><th></th></tr></thead>
+                    <tbody id="ev-tbody"></tbody></table></div>
+            </div>
+
+            <div class="panel" id="ev-rank-panel" style="display:none;">
+                <h2 style="font-size:15px;" id="ev-rank-title">ランキング</h2>
+                <div class="count-note">上位者への報酬は、「メッセージ」タブの「生徒番号を直接指定」に番号を貼り付けて送れます。ランキング参加OFFの生徒は載りません。</div>
+                <div class="filter-row">
+                    <label class="f">部門
+                        <select id="ev-rank-board" onchange="evRenderRank()">
+                            <option value="volume">正答回数</option>
+                            <option value="scoreItem">ハイスコア（アイテム有）</option>
+                            <option value="scoreRaw">ハイスコア（アイテム無）</option>
+                        </select>
+                    </label>
+                    <button class="btn sub small" onclick="evCopyNumbers()" style="margin-top:16px;">上位10名の生徒番号をコピー</button>
+                </div>
+                <div class="count-note" id="ev-rank-note"></div>
+                <div class="table-wrap"><table>
+                    <thead><tr><th>順位</th><th>番号</th><th>氏名</th><th>ニックネーム</th><th>校舎</th><th>学年</th><th>記録</th></tr></thead>
+                    <tbody id="ev-rank-tbody"></tbody></table></div>
+                <h2 style="font-size:14px; margin-top:14px;">ミッションの受取人数</h2>
+                <div id="ev-rank-claims" class="count-note"></div>
+            </div>
+        </div>
+
         <div id="screen-pickup" class="screen">
             <div class="panel">
                 <h2>📌 ピックアップ単元：現在の設定状況</h2>
@@ -657,8 +760,10 @@ const TAB_REQUIRES = {
     ranking: [],     // 専用の取得処理
     aggregate: ["sessions"],
     pickup: ["pickups"],
+    gift: [],
     message: [],
     bug: [],
+    event: [],
 };
 
 let loadDays = 30; // 成績データの取得期間（0=すべて）。軽さ優先で初期値は直近30日
@@ -695,8 +800,10 @@ function renderTab(name) {
     else if (name === "ranking") loadRanking(false);
     else if (name === "aggregate") renderAggregate();
     else if (name === "pickup") { buildPickupUnitOptions(); renderPickups(); }
+    else if (name === "gift") { updateGiftPreview(); loadGifts(); }
     else if (name === "message") { updateMsgPreview(); loadMessages(); }
     else if (name === "bug") loadBugs();
+    else if (name === "event") loadEvents();
 }
 
 /* ---- 起動時に読むのは生徒一覧だけ（動作を軽くするため、進捗や成績は必要なときに取得） ---- */
@@ -1697,12 +1804,75 @@ function resetNicknameFromRanking(number) {
     }).catch(() => alert("通信エラーが発生しました"));
 }
 
-/* ---- 通信エラーの文言（メッセージ・バグ報告で共通） ---- */
-function sendErrText(e) {
+/* ============ プレゼント（要：Edge Functionに adminGiftCreate / adminGifts / adminGiftRevoke） ============ */
+function buildGiftChecks() {
+    const mk = (cls, vals) => vals.map(v => `<label class="chk"><input type="checkbox" class="${cls}" value="${escapeAttr(v)}" onchange="updateGiftPreview()"> ${escapeHtml(v)}</label>`).join("");
+    document.getElementById("gf-sc-checks").innerHTML = mk("gf-sc", SCHOOLS);
+    document.getElementById("gf-gr-checks").innerHTML = mk("gf-gr", GRADE_OPTIONS);
+    document.getElementById("gf-tb").innerHTML = '<option value="">すべて</option>' + textbookOptionsHtml("");
+}
+function giftTargets() {
+    const chk = c => Array.from(document.querySelectorAll("." + c + ":checked")).map(x => x.value);
+    const sc = chk("gf-sc"), gr = chk("gf-gr"), tb = document.getElementById("gf-tb").value;
+    const nums = document.getElementById("gf-nums").value.split(/[\s,、]+/).filter(Boolean);
+    let list, desc;
+    if (nums.length) {
+        const set = new Set(nums);
+        list = allStudents.filter(s => set.has(String(s.number)));
+        desc = "番号指定 " + list.length + "名";
+    } else {
+        list = allStudents.filter(s => (!sc.length || sc.includes(s.school || "")) && (!gr.length || gr.includes(s.grade || "")) && (!tb || tbOf(s) === tb));
+        desc = [sc.join("・") || "全校舎", gr.join("・") || "全学年", tb ? tbLabel(tb) : "全教材"].join(" / ");
+    }
+    return { list, desc };
+}
+function updateGiftPreview() {
+    const el = document.getElementById("gf-preview");
+    if (el) el.innerText = "現在の対象生徒: " + giftTargets().list.length + " 名";
+}
+function giftErrText(e) {
     const m = String((e && e.message) || "");
     if (/^http_[45]/.test(m)) return "Edge Function（smart-service）に処理の追加が必要です";
     if (e && e.name === "AbortError") return "タイムアウトしました。もう一度お試しください";
     return "通信できませんでした（" + m + "）";
+}
+function sendGift() {
+    const msg = document.getElementById("gf-msgbox"); msg.className = "msg";
+    const fail = t => { msg.className = "msg err"; msg.innerText = t; };
+    const title = document.getElementById("gf-title").value.trim();
+    const p = Math.max(0, parseInt(document.getElementById("gf-p").value, 10) || 0);
+    const t = Math.max(0, parseInt(document.getElementById("gf-t").value, 10) || 0);
+    const days = Math.max(1, parseInt(document.getElementById("gf-days").value, 10) || 30);
+    const tg = giftTargets();
+    if (!title) return fail("タイトルを入力してください");
+    if (!p && !t) return fail("ポイントかチケットを入力してください");
+    if (!tg.list.length) return fail("対象の生徒がいません");
+    if (!confirm(`「${title}」（${p}pt / チケット${t}枚）を ${tg.list.length} 名に送信します。\n対象は今この時点の生徒で固定されます。よろしいですか？`)) return;
+    msg.innerText = "送信中…";
+    requestSheet({ action: "adminGiftCreate", title, message: document.getElementById("gf-msg").value.trim(), reward: { p, t },
+        targetNumbers: tg.list.map(s => String(s.number)), targetDesc: tg.desc,
+        expiresAt: new Date(Date.now() + days * 86400000).toISOString() }, 30000).then(res => {
+        if (res && res.result === "success") { msg.className = "msg ok"; msg.innerText = tg.list.length + " 名に送信しました"; loadGifts(); }
+        else fail("送信に失敗しました" + (res && res.message ? "（" + res.message + "）" : "（サーバーが adminGiftCreate に未対応の可能性があります）"));
+    }).catch(e => fail(giftErrText(e)));
+}
+function loadGifts() {
+    requestSheetRetry({ action: "adminGifts" }, { timeoutMs: 30000, retries: 1, backoffMs: 2000 }).then(res => {
+        if (!res || res.result !== "success") throw new Error("bad");
+        document.getElementById("gf-tbody").innerHTML = (res.gifts || []).map(g => {
+            const r = g.reward || {}, now = Date.now(), exp = Date.parse(g.expiresAt);
+            const st = g.revoked ? "取消済み" : exp < now ? "期限切れ" : "";
+            return `<tr><td>${formatDateTime(g.createdAt)}</td><td>${escapeHtml(g.title)}</td>
+                <td>${r.p ? r.p + "pt " : ""}${r.t ? "🎫×" + r.t : ""}</td><td>${escapeHtml(g.targetDesc || "")}（${g.targetCount}名）</td>
+                <td>${g.claimCount} / ${g.targetCount}（${pct(g.claimCount, g.targetCount)}%）</td><td>${formatDateTime(g.expiresAt)}</td>
+                <td>${st || `<button class="btn danger small" onclick="revokeGift('${escapeAttr(g.id)}')">取り消し</button>`}</td></tr>`;
+        }).join("") || '<tr><td colspan="7" style="color:#999;">送信履歴はありません</td></tr>';
+    }).catch(e => { document.getElementById("gf-tbody").innerHTML = '<tr><td colspan="7" style="color:#e94560;">履歴を取得できませんでした：' + escapeHtml(giftErrText(e)) + '</td></tr>'; });
+}
+function revokeGift(id) {
+    if (!confirm("このプレゼントを取り消します（未受取の生徒は受け取れなくなります）。よろしいですか？")) return;
+    requestSheet({ action: "adminGiftRevoke", id }).then(res => { if (res && res.result === "success") loadGifts(); else alert("取り消せませんでした"); })
+        .catch(e => alert(giftErrText(e)));
 }
 
 /* ============ メッセージ（要：Edge Functionに adminMessageCreate / adminMessages / adminMessageRevoke） ============ */
@@ -1744,7 +1914,7 @@ function sendMsg() {
             box.className = "msg ok"; box.innerText = tg.list.length + " 名に送信しました";
             document.getElementById("ms-title").value = ""; document.getElementById("ms-body").value = ""; document.getElementById("ms-p").value = 0; document.getElementById("ms-t").value = 0; loadMessages();
         } else fail("送信に失敗しました" + (res && res.message ? "（" + res.message + "）" : ""));
-    }).catch(e => fail(sendErrText(e)));
+    }).catch(e => fail(giftErrText(e)));
 }
 function loadMessages() {
     requestSheetRetry({ action: "adminMessages" }, { timeoutMs: 30000, retries: 1, backoffMs: 2000 }).then(res => {
@@ -1757,12 +1927,12 @@ function loadMessages() {
                 <td>${m.expiresAt ? formatDateTime(m.expiresAt) : "なし"}</td>
                 <td>${st || `<button class="btn danger small" onclick="revokeMsg('${escapeAttr(m.id)}')">取り消し</button>`}</td></tr>`;
         }).join("") || '<tr><td colspan="7" style="color:#999;">送信履歴はありません</td></tr>';
-    }).catch(e => { document.getElementById("ms-tbody").innerHTML = '<tr><td colspan="7" style="color:#e94560;">履歴を取得できませんでした：' + escapeHtml(sendErrText(e)) + '</td></tr>'; });
+    }).catch(e => { document.getElementById("ms-tbody").innerHTML = '<tr><td colspan="7" style="color:#e94560;">履歴を取得できませんでした：' + escapeHtml(giftErrText(e)) + '</td></tr>'; });
 }
 function revokeMsg(id) {
     if (!confirm("このメッセージを取り消します（生徒の画面から消えます）。よろしいですか？")) return;
     requestSheet({ action: "adminMessageRevoke", id }).then(res => { if (res && res.result === "success") loadMessages(); else alert("取り消せませんでした"); })
-        .catch(e => alert(sendErrText(e)));
+        .catch(e => alert(giftErrText(e)));
 }
 
 /* ============ バグ報告（要：Edge Functionに adminBugReports / adminBugUpdate） ============ */
@@ -1773,7 +1943,7 @@ function loadBugs() {
     requestSheetRetry({ action: "adminBugReports" }, { timeoutMs: 30000, retries: 1, backoffMs: 2000 }).then(res => {
         if (!res || res.result !== "success") throw new Error("bad");
         allBugs = res.reports || []; renderBugs();
-    }).catch(e => { document.getElementById("bg-tbody").innerHTML = '<tr><td colspan="6" style="color:#e94560;">取得できませんでした：' + escapeHtml(sendErrText(e)) + '</td></tr>'; });
+    }).catch(e => { document.getElementById("bg-tbody").innerHTML = '<tr><td colspan="6" style="color:#e94560;">取得できませんでした：' + escapeHtml(giftErrText(e)) + '</td></tr>'; });
 }
 function renderBugs() {
     const f = document.getElementById("bg-filter").value;
@@ -1793,7 +1963,208 @@ function renderBugs() {
 function saveBug(id) {
     requestSheet({ action: "adminBugUpdate", id, status: document.getElementById("bg-st-" + id).value, adminNote: document.getElementById("bg-nt-" + id).value }).then(res => {
         if (res && res.result === "success") loadBugs(); else alert("保存できませんでした");
-    }).catch(e => alert(sendErrText(e)));
+    }).catch(e => alert(giftErrText(e)));
+}
+
+/* ============ 期間限定ダンジョン（要：Edge Functionに adminEventCreate / adminEvents / adminEventUpdate / adminEventRevoke / adminEventRanking） ============ */
+let evWords = new Map();     // 単語ID -> {id, en, ja}（作成するダンジョンの固定リスト）
+let allEvents = [];
+let evRankData = null, evRankEventId = null;
+const EV_MIS_TYPES = [
+    ["correct", "累計正解数（テスト・タイピング）"],
+    ["clears", "挑戦回数（練習も含む）"],
+    ["perfect", "全問正解の回数（テスト・タイピング）"],
+    ["raw", "テストのスコア（アイテムなし）が目標点以上"],
+    ["days", "挑戦した日数"],
+];
+const EV_BOARD_UNIT = { volume: "問", scoreItem: "点", scoreRaw: "点" };
+
+function buildEventForm() {
+    const mk = (cls, vals) => vals.map(v => `<label class="chk"><input type="checkbox" class="${cls}" value="${escapeAttr(v)}"> ${escapeHtml(v)}</label>`).join("");
+    document.getElementById("ev-sc-checks").innerHTML = mk("ev-sc", SCHOOLS);
+    document.getElementById("ev-gr-checks").innerHTML = mk("ev-gr", GRADE_OPTIONS);
+    document.getElementById("ev-tb").innerHTML = textbookOptionsHtml("sanseido");
+    evBuildGrades();
+    evWordsInfo();
+}
+function evBuildGrades() {
+    const tb = document.getElementById("ev-tb").value, cd = cdOf(tb), set = new Set();
+    for (const u in cd) for (const g in cd[u]) set.add(g);
+    fillSelect("ev-grade", Array.from(set), null);
+    evBuildUnits();
+}
+function evBuildUnits() {
+    const tb = document.getElementById("ev-tb").value, g = document.getElementById("ev-grade").value, cd = cdOf(tb);
+    const T = (typeof TEXTBOOKS !== "undefined" && TEXTBOOKS[tb]) || {};
+    const units = ((T.courseOrder && T.courseOrder[g]) ? T.courseOrder[g] : Object.keys(cd)).filter(u => cd[u] && cd[u][g]);
+    document.getElementById("ev-units").innerHTML = units.length
+        ? units.map(u => `<label class="chk"><input type="checkbox" class="ev-unit" value="${escapeAttr(u)}"> ${escapeHtml(u)}（${cd[u][g].length}語）</label>`).join("")
+        : '<span style="color:#999;font-size:12px;">単語データを読み込めていません（data_*.js を同じフォルダに置いてください）</span>';
+}
+function evUnitsAll(on) { document.querySelectorAll(".ev-unit").forEach(c => { c.checked = on; }); }
+function evAddWords() {
+    const tb = document.getElementById("ev-tb").value, g = document.getElementById("ev-grade").value, cd = cdOf(tb);
+    const units = Array.from(document.querySelectorAll(".ev-unit:checked")).map(c => c.value);
+    if (!units.length) { alert("単元を選んでください"); return; }
+    units.forEach(u => (cd[u][g] || []).forEach(w => evWords.set(w.id, { id: w.id, en: w.english, ja: w.japanese })));
+    evUnitsAll(false);
+    evWordsInfo();
+}
+function evClearWords() { evWords = new Map(); evWordsInfo(); }
+function evWordsInfo() {
+    const n = evWords.size, el = document.getElementById("ev-words-info");
+    el.style.color = n >= 4 ? "#7ee2a8" : "#999";
+    el.innerText = "追加済みの単語: " + n + " 語" + (n < 4 ? "（4語以上必要です）" : "（教材・学年・単元が違うものを混ぜて追加できます）");
+}
+
+function evMissionRow(m) {
+    m = m || { title: "", type: "correct", target: 10, p: 10, t: 0 };
+    const opts = EV_MIS_TYPES.map(([k, l]) => `<option value="${k}"${k === m.type ? " selected" : ""}>${escapeHtml(l)}</option>`).join("");
+    return `<div class="add-form ev-mrow" style="margin:6px 0;padding:6px;background:rgba(255,255,255,0.04);border-radius:6px;">
+        <label class="f">ミッション名<input type="text" class="ev-m-title" maxlength="40" value="${escapeAttr(m.title)}" style="width:190px;"></label>
+        <label class="f">種類<select class="ev-m-type" style="width:260px;">${opts}</select></label>
+        <label class="f">目標<input type="number" class="ev-m-target" min="1" value="${m.target}" style="width:80px;"></label>
+        <label class="f">ポイント<input type="number" class="ev-m-p" min="0" value="${m.p}" style="width:70px;"></label>
+        <label class="f">チケット<input type="number" class="ev-m-t" min="0" value="${m.t}" style="width:70px;"></label>
+        <button class="btn danger small" onclick="this.closest('.ev-mrow').remove()">削除</button></div>`;
+}
+function evAddMission(m) {
+    if (document.querySelectorAll(".ev-mrow").length >= 10) { alert("ミッションは10個までです"); return; }
+    document.getElementById("ev-missions").insertAdjacentHTML("beforeend", evMissionRow(m));
+}
+function evMissionPreset() {
+    document.getElementById("ev-missions").innerHTML = "";
+    [
+        { title: "30問正解しよう", type: "correct", target: 30, p: 20, t: 0 },
+        { title: "100問正解しよう", type: "correct", target: 100, p: 50, t: 1 },
+        { title: "3回挑戦しよう", type: "clears", target: 3, p: 10, t: 0 },
+        { title: "全問正解を1回", type: "perfect", target: 1, p: 30, t: 0 },
+        { title: "3日間挑戦しよう", type: "days", target: 3, p: 30, t: 1 },
+    ].forEach(evAddMission);
+}
+function evCollectMissions() {
+    return Array.from(document.querySelectorAll(".ev-mrow")).map(r => ({
+        title: r.querySelector(".ev-m-title").value.trim(),
+        type: r.querySelector(".ev-m-type").value,
+        target: parseInt(r.querySelector(".ev-m-target").value, 10) || 0,
+        reward: { p: Math.max(0, parseInt(r.querySelector(".ev-m-p").value, 10) || 0), t: Math.max(0, parseInt(r.querySelector(".ev-m-t").value, 10) || 0) },
+    }));
+}
+
+function evCreate() {
+    const msg = document.getElementById("ev-msg"); msg.className = "msg";
+    const fail = t => { msg.className = "msg err"; msg.innerText = t; };
+    const title = document.getElementById("ev-title").value.trim();
+    const sv = document.getElementById("ev-start").value, ev = document.getElementById("ev-end").value;
+    const startAt = sv ? new Date(sv).toISOString() : "", endAt = ev ? new Date(ev).toISOString() : "";
+    const chk = c => Array.from(document.querySelectorAll("." + c + ":checked")).map(x => x.value);
+    const missions = evCollectMissions();
+    if (!title) return fail("タイトルを入力してください");
+    if (evWords.size < 4) return fail("単語を4語以上追加してください");
+    if (startAt && endAt && endAt <= startAt) return fail("終了日時は開始日時より後にしてください");
+    if (endAt && Date.parse(endAt) <= Date.now() && !confirm("終了日時が過去です。作成してもすぐ終了扱いになります。よろしいですか？")) return;
+    for (const m of missions) {
+        if (!m.title) return fail("ミッション名が空のものがあります");
+        if (m.target < 1) return fail("ミッションの目標は1以上にしてください");
+        if (!m.reward.p && !m.reward.t) return fail("ミッションの報酬（ポイントかチケット）を入れてください");
+    }
+    const sc = chk("ev-sc"), gr = chk("ev-gr");
+    if (!confirm(`「${title}」を作成します。\n単語 ${evWords.size} 語 ／ ミッション ${missions.length} 個 ／ 対象: ${sc.join("・") || "全校舎"} / ${gr.join("・") || "全学年"}\n単語は作成後に変更できません。よろしいですか？`)) return;
+    msg.innerText = "作成中…";
+    requestSheet({
+        action: "adminEventCreate", title, description: document.getElementById("ev-desc").value.trim(),
+        words: Array.from(evWords.values()), runCount: parseInt(document.getElementById("ev-run").value, 10) || 0,
+        startAt, endAt, schools: sc, grades: gr, missions,
+    }, 60000).then(res => {
+        if (res && res.result === "success") {
+            msg.className = "msg ok"; msg.innerText = "作成しました。生徒の冒険タブに表示されます";
+            document.getElementById("ev-title").value = ""; document.getElementById("ev-desc").value = "";
+            document.getElementById("ev-missions").innerHTML = ""; evClearWords();
+            loadEvents();
+        } else fail("作成に失敗しました" + (res && res.message ? "（" + res.message + "）" : ""));
+    }).catch(e => fail(giftErrText(e)));
+}
+
+function evStatus(e) {
+    const now = Date.now();
+    if (e.revoked) return ["expired", "取消済み"];
+    if (Date.parse(e.startAt) > now) return ["scheduled", "予約中"];
+    if (e.endAt && Date.parse(e.endAt) < now) return ["expired", "終了"];
+    return ["active", "開催中"];
+}
+function loadEvents() {
+    requestSheetRetry({ action: "adminEvents" }, { timeoutMs: 30000, retries: 1, backoffMs: 2000 }).then(res => {
+        if (!res || res.result !== "success") throw new Error("bad");
+        allEvents = res.events || [];
+        document.getElementById("ev-tbody").innerHTML = allEvents.map(e => {
+            const st = evStatus(e), id = escapeAttr(e.id);
+            return `<tr>
+                <td><span class="tag ${st[0]}">${st[1]}</span></td>
+                <td><b>${escapeHtml(e.title)}</b><br><span style="color:#aaa;font-size:11px;">${escapeHtml(String(e.description || "").slice(0, 40))}</span></td>
+                <td>${formatDateTime(e.startAt)}<br>〜 ${e.endAt ? formatDateTime(e.endAt) : "期限なし"}</td>
+                <td>${e.wordCount}語 / ${e.runCount > 0 ? e.runCount + "問" : "全語"}</td>
+                <td>${escapeHtml((e.schools || []).join("・") || "全校舎")}<br>${escapeHtml((e.grades || []).join("・") || "全学年")}</td>
+                <td>${(e.missions || []).length}個</td>
+                <td>
+                    <button class="btn sub small" onclick="evShowRank('${id}')">ランキング</button>
+                    <button class="btn sub small" onclick="evChangeEnd('${id}')">終了日変更</button>
+                    ${e.revoked ? `<button class="btn sub small" onclick="evRevoke('${id}', false)">復活</button>` : `<button class="btn danger small" onclick="evRevoke('${id}', true)">取り消し</button>`}
+                </td></tr>`;
+        }).join("") || '<tr><td colspan="7" style="color:#999;">まだダンジョンがありません</td></tr>';
+    }).catch(e => { document.getElementById("ev-tbody").innerHTML = '<tr><td colspan="7" style="color:#e94560;">取得できませんでした：' + escapeHtml(giftErrText(e)) + '</td></tr>'; });
+}
+function evRevoke(id, revoked) {
+    if (!confirm(revoked ? "このダンジョンを取り消します（生徒の画面から消えます。記録は残ります）。よろしいですか？" : "このダンジョンを復活します。よろしいですか？")) return;
+    requestSheet({ action: "adminEventRevoke", id, revoked }).then(res => { if (res && res.result === "success") loadEvents(); else alert("変更できませんでした"); })
+        .catch(e => alert(giftErrText(e)));
+}
+function evChangeEnd(id) {
+    const e = allEvents.find(x => x.id === id); if (!e) return;
+    const cur = e.endAt ? new Date(Date.parse(e.endAt) + 9 * 3600000).toISOString().slice(0, 16).replace("T", " ") : "";
+    const v = prompt("終了日時（日本時間・YYYY-MM-DD HH:MM）\n空欄にすると期限なし", cur);
+    if (v === null) return;
+    let endAt = "";
+    if (v.trim()) {
+        if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v.trim())) { alert("YYYY-MM-DD HH:MM の形式で入力してください"); return; }
+        const t = Date.parse(v.trim().replace(" ", "T") + ":00+09:00");
+        if (isNaN(t) || t <= Date.parse(e.startAt)) { alert("開始日時より後の日時にしてください"); return; }
+        endAt = new Date(t).toISOString();
+    }
+    requestSheet({ action: "adminEventUpdate", id, endAt }).then(res => { if (res && res.result === "success") loadEvents(); else alert("変更できませんでした"); })
+        .catch(err => alert(giftErrText(err)));
+}
+function evShowRank(id) {
+    evRankEventId = id;
+    document.getElementById("ev-rank-panel").style.display = "block";
+    document.getElementById("ev-rank-note").innerText = "読み込み中…";
+    requestSheetRetry({ action: "adminEventRanking", id }, { timeoutMs: 60000, retries: 1, backoffMs: 3000 }).then(res => {
+        if (!res || res.result !== "success") throw new Error("bad");
+        evRankData = res; evRenderRank();
+        document.getElementById("ev-rank-panel").scrollIntoView({ behavior: "smooth" });
+    }).catch(e => { document.getElementById("ev-rank-note").innerText = "取得できませんでした：" + giftErrText(e); });
+}
+function evRenderRank() {
+    const d = evRankData; if (!d) return;
+    const e = allEvents.find(x => x.id === evRankEventId) || { title: "", missions: [] };
+    const board = document.getElementById("ev-rank-board").value;
+    document.getElementById("ev-rank-title").innerText = "ランキング：" + e.title;
+    document.getElementById("ev-rank-note").innerText = "参加者 " + d.participants + " 人（練習のみの生徒を含む）。上位30名まで表示。";
+    document.getElementById("ev-rank-tbody").innerHTML = (d.boards[board] || []).map(r => `<tr${r.enabled ? "" : ' style="opacity:0.55;"'}>
+        <td>${r.rank}</td><td>${escapeHtml(r.number)}</td><td>${escapeHtml(r.name)}</td>
+        <td>${escapeHtml(r.nickname)}${r.enabled ? "" : ' <span style="color:#999;font-size:11px;">[非参加]</span>'}</td>
+        <td>${escapeHtml(r.school)}</td><td>${escapeHtml(r.grade)}</td><td><b>${r.score}</b>${EV_BOARD_UNIT[board]}</td></tr>`).join("")
+        || '<tr><td colspan="7" style="color:#999;">まだ記録がありません</td></tr>';
+    document.getElementById("ev-rank-claims").innerText = (e.missions || []).length
+        ? e.missions.map(m => m.title + "：" + ((d.missionClaims || {})[m.id] || 0) + "人").join(" ／ ")
+        : "このダンジョンにミッションはありません";
+}
+function evCopyNumbers() {
+    const d = evRankData; if (!d) return;
+    const board = document.getElementById("ev-rank-board").value;
+    const text = (d.boards[board] || []).filter(r => r.rank <= 10).map(r => r.number).join(" ");
+    if (!text) { alert("対象がいません"); return; }
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => alert("コピーしました：\n" + text))
+        .catch(() => prompt("コピーして使ってください", text));
 }
 
 /* ============ ユーティリティ ============ */
@@ -1812,7 +2183,9 @@ function escapeAttr(s) { return escapeHtml(s).replace(/`/g, "&#96;"); }
 
 window.onload = function () {
     buildMasterOptions();
+    buildGiftChecks();
     buildMsgChecks();
+    buildEventForm();
     initialLoad();
 };
 </script>
