@@ -460,6 +460,23 @@
                     <button class="btn danger small" onclick="evClearWords()">追加した単語をクリア</button>
                 </div>
                 <div id="ev-units" style="margin-top:8px; max-height:160px; overflow:auto;"></div>
+                <div style="margin-top:12px; padding-top:10px; border-top:1px dashed #555;">
+                    <b style="font-size:13px;">ダンジョン用の単語ファイル（data_○○.js）</b>
+                    <div class="count-note">教材と同じ形式（build_data.py で生成）の <code>data_os.js</code> のようなファイルを admin_v5.html と同じフォルダに置くと、上の「教材」の選択肢に「🔥 ○○（ダンジョン用）」として出ます。<code>os</code> は自動で読み込みます。別名のファイルを使うときは、下にファイル名（例：<code>os2</code>）を入れて読み込んでください。</div>
+                    <div class="add-form"><label class="f">ファイル名（data_ と .js は不要）<input type="text" id="ev-set-id" style="width:140px;" placeholder="os2"></label>
+                    <button class="btn sub small" onclick="evLoadSet(document.getElementById('ev-set-id').value)">読み込む</button></div>
+                    <div class="msg" id="ev-set-msg"></div>
+                </div>
+                <div style="margin-top:12px; padding-top:10px; border-top:1px dashed #555;">
+                    <b style="font-size:13px;">（補助）単語を貼り付けて追加</b>
+                    <div class="count-note">1行に1語、<b>ID,英語,日本語</b> の順（カンマ・タブ区切り。Excel/スプレッドシートからのコピペ可）。例：<code>os0001,apple,りんご</code><br>IDを省略して <b>英語,日本語</b> だけにすると、os0001 から順に自動で振ります。1行目が「id,english,japanese」の見出しでも自動で読み飛ばします。</div>
+                    <textarea id="ev-paste" rows="6" style="width:100%; box-sizing:border-box; font-family:monospace;" placeholder="os0001,apple,りんご&#10;os0002,book,本"></textarea>
+                    <div class="add-form" style="margin-top:6px;">
+                        <label class="f">CSV/TXTファイルから読み込む<input type="file" id="ev-file" accept=".csv,.tsv,.txt" onchange="evLoadFile(this)"></label>
+                        <button class="btn small" onclick="evAddPasted()">＋ 貼り付けた単語を追加</button>
+                    </div>
+                    <div class="msg" id="ev-paste-msg"></div>
+                </div>
                 <div class="count-note" id="ev-words-info" style="margin-top:8px;"></div>
 
                 <h2 style="font-size:15px; margin-top:14px;">限定ミッション（最大10個・任意）</h2>
@@ -1983,19 +2000,52 @@ function buildEventForm() {
     const mk = (cls, vals) => vals.map(v => `<label class="chk"><input type="checkbox" class="${cls}" value="${escapeAttr(v)}"> ${escapeHtml(v)}</label>`).join("");
     document.getElementById("ev-sc-checks").innerHTML = mk("ev-sc", SCHOOLS);
     document.getElementById("ev-gr-checks").innerHTML = mk("ev-gr", GRADE_OPTIONS);
-    document.getElementById("ev-tb").innerHTML = textbookOptionsHtml("sanseido");
-    evBuildGrades();
+    evRefreshSources("sanseido");
+    EV_SET_FILES.forEach(id => evLoadSet(id, true));
     evWordsInfo();
 }
+/* ---- ダンジョン専用の単語ファイル（data_<ID>.js。教材と同じ形式）----
+   読み込んだ後は TEXTBOOKS から外して evSets に移すので、生徒の教材一覧・進捗集計など他の画面には影響しない */
+const EV_SET_FILES = ["os"];     // 起動時に自動で探すファイル（data_os.js）。増やすときはここへ追記するか、画面の入力欄から読み込む
+const evSets = {};
+function evSrc(id) { return (typeof TEXTBOOKS !== "undefined" && TEXTBOOKS[id]) || evSets[id] || null; }
+function evCd(id) { const t = evSrc(id); return (t && t.courseData) || {}; }
+function evRefreshSources(sel) {
+    const cur = sel || (document.getElementById("ev-tb") || {}).value;
+    let h = textbookOptionsHtml(cur);
+    for (const id in evSets) h += `<option value="${escapeAttr(id)}"${id === cur ? " selected" : ""}>🔥 ${escapeHtml(evSets[id].label || id)}（ダンジョン用）</option>`;
+    document.getElementById("ev-tb").innerHTML = h;
+    evBuildGrades();
+}
+function evLoadSet(id, silent) {
+    const msg = document.getElementById("ev-set-msg"); if (msg) msg.className = "msg";
+    id = String(id || "").trim().replace(/^data_/, "").replace(/\.js$/, "");
+    if (!/^[A-Za-z0-9_-]+$/.test(id)) { if (!silent && msg) { msg.className = "msg err"; msg.innerText = "ファイル名は英数字で入力してください（例：os）"; } return; }
+    if (TEXTBOOK_LIST.some(t => t.id === id)) { if (!silent && msg) { msg.className = "msg err"; msg.innerText = "それは通常の教材です。教材の選択肢から選んでください"; } return; }
+    const had = typeof TEXTBOOKS !== "undefined" && TEXTBOOKS && TEXTBOOKS[id];
+    const el = document.createElement("script");
+    el.src = "data_" + id + ".js?t=" + Date.now();
+    el.onload = () => {
+        const t = (typeof TEXTBOOKS !== "undefined" && TEXTBOOKS) ? TEXTBOOKS[id] : null;
+        if (!t || !t.courseData) { if (!silent && msg) { msg.className = "msg err"; msg.innerText = "data_" + id + ".js の中に TEXTBOOKS[\"" + id + "\"] が見つかりません"; } return; }
+        evSets[id] = t;
+        if (!had) delete TEXTBOOKS[id];
+        let n = 0; for (const u in t.courseData) for (const g in t.courseData[u]) n += t.courseData[u][g].length;
+        evRefreshSources(id);
+        if (msg) { msg.className = "msg ok"; msg.innerText = "data_" + id + ".js を読み込みました（" + n + "語）"; }
+    };
+    el.onerror = () => { if (!silent && msg) { msg.className = "msg err"; msg.innerText = "data_" + id + ".js が見つかりません（admin_v5.html と同じフォルダに置いてください）"; } };
+    document.head.appendChild(el);
+}
 function evBuildGrades() {
-    const tb = document.getElementById("ev-tb").value, cd = cdOf(tb), set = new Set();
+    const tb = document.getElementById("ev-tb").value, cd = evCd(tb), set = new Set();
     for (const u in cd) for (const g in cd[u]) set.add(g);
     fillSelect("ev-grade", Array.from(set), null);
     evBuildUnits();
 }
 function evBuildUnits() {
-    const tb = document.getElementById("ev-tb").value, g = document.getElementById("ev-grade").value, cd = cdOf(tb);
-    const T = (typeof TEXTBOOKS !== "undefined" && TEXTBOOKS[tb]) || {};
+    const tb = document.getElementById("ev-tb").value, g = document.getElementById("ev-grade").value, cd = evCd(tb);
+    const T = evSrc(tb) || {};
     const units = ((T.courseOrder && T.courseOrder[g]) ? T.courseOrder[g] : Object.keys(cd)).filter(u => cd[u] && cd[u][g]);
     document.getElementById("ev-units").innerHTML = units.length
         ? units.map(u => `<label class="chk"><input type="checkbox" class="ev-unit" value="${escapeAttr(u)}"> ${escapeHtml(u)}（${cd[u][g].length}語）</label>`).join("")
@@ -2003,11 +2053,55 @@ function evBuildUnits() {
 }
 function evUnitsAll(on) { document.querySelectorAll(".ev-unit").forEach(c => { c.checked = on; }); }
 function evAddWords() {
-    const tb = document.getElementById("ev-tb").value, g = document.getElementById("ev-grade").value, cd = cdOf(tb);
+    const tb = document.getElementById("ev-tb").value, g = document.getElementById("ev-grade").value, cd = evCd(tb);
     const units = Array.from(document.querySelectorAll(".ev-unit:checked")).map(c => c.value);
     if (!units.length) { alert("単元を選んでください"); return; }
     units.forEach(u => (cd[u][g] || []).forEach(w => evWords.set(w.id, { id: w.id, en: w.english, ja: w.japanese })));
     evUnitsAll(false);
+    evWordsInfo();
+}
+function evLoadFile(inp) {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { document.getElementById("ev-paste").value = String(r.result || "").replace(/^\uFEFF/, ""); inp.value = ""; };
+    r.readAsText(f, "utf-8");
+}
+function evAllTextbookIds() {
+    const m = new Map();
+    try { for (const tb in TEXTBOOKS) { if (evSets[tb]) continue; const cd = TEXTBOOKS[tb].courseData || {}; for (const u in cd) for (const g in cd[u]) (cd[u][g] || []).forEach(w => m.set(String(w.id), w.english)); } } catch (e) {}
+    return m;
+}
+function evAddPasted() {
+    const msg = document.getElementById("ev-paste-msg"); msg.className = "msg";
+    const lines = document.getElementById("ev-paste").value.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const rows = lines.map(l => l.split(/\t|,/).map(x => x.trim().replace(/^"|"$/g, "")));
+    if (rows.length && /^(id|english|英語)$/i.test(rows[0][0])) rows.shift();
+    const idRe = /^[A-Za-z]+[0-9]+$/;
+    const hasId = r => r.length >= 3 && idRe.test(r[0]);
+    // 自動採番の開始番号：入力中のosIDと追加済みosIDの最大値の次
+    let maxN = 0;
+    const scan = id => { const m = /^os(\d+)$/i.exec(id); if (m) maxN = Math.max(maxN, parseInt(m[1], 10)); };
+    rows.forEach(r => { if (hasId(r)) scan(r[0]); });
+    evWords.forEach((_, id) => scan(id));
+    const tbIds = evAllTextbookIds(), errs = [], warns = [], add = [];
+    rows.forEach((r, i) => {
+        let id, en, ja;
+        if (hasId(r)) { id = r[0]; en = r[1]; ja = r.slice(2).join(","); }
+        else if (r.length >= 2) { maxN++; id = "os" + String(maxN).padStart(4, "0"); en = r[0]; ja = r.slice(1).join(","); }
+        else { errs.push((i + 1) + "行目：列が足りません"); return; }
+        if (!en || !ja) { errs.push((i + 1) + "行目：英語か日本語が空です"); return; }
+        if (en.length > 60 || ja.length > 60) { errs.push((i + 1) + "行目：60文字を超えています"); return; }
+        if (tbIds.has(id)) warns.push(id + " は既存教材の単語（" + tbIds.get(id) + "）と同じIDです");
+        const old = evWords.get(id);
+        if (old && old.en !== en) warns.push(id + "：既に追加済みの「" + old.en + "」を「" + en + "」で上書きしました");
+        add.push({ id, en, ja });
+    });
+    if (errs.length) { msg.className = "msg err"; msg.innerText = errs.slice(0, 8).join("\n") + (errs.length > 8 ? "\n…他" + (errs.length - 8) + "件" : "") + "\n※エラーがあるため、何も追加していません。"; return; }
+    if (!add.length) { msg.className = "msg err"; msg.innerText = "追加する単語がありません"; return; }
+    if (warns.length && !confirm("確認してください：\n" + warns.slice(0, 8).join("\n") + "\n\nこのまま追加しますか？")) return;
+    add.forEach(w => evWords.set(w.id, w));
+    document.getElementById("ev-paste").value = "";
+    msg.className = "msg ok"; msg.innerText = add.length + " 語を追加しました";
     evWordsInfo();
 }
 function evClearWords() { evWords = new Map(); evWordsInfo(); }
