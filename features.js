@@ -1,4 +1,4 @@
-// features.js ver.05.05 : ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知
+// features.js ver.05.10 : ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加
 // index.html の最後（</body>の直前）で <script src="features.js"></script> を読み込む
 (function () {
 "use strict";
@@ -24,6 +24,8 @@ function ensure() {
   u.loginBonus = u.loginBonus || {};
   u.missions = u.missions || {};
   u.appliedGifts = u.appliedGifts || [];
+  u.dayLog = u.dayLog || {};
+  if (!u.dayLogSince) u.dayLogSince = todayJstDateString();   // これより前の日は playLog から○を補う
 }
 function grant(r) { if (r.p) userLog.points += r.p; if (r.t) userLog.tickets += r.t; }
 function commit() { saveLog(); pushStateToSheet(); updateHomeStats(); }
@@ -140,6 +142,14 @@ function mState() {
   if (m.date !== d) { m.date = d; m.p = {}; m.claimed = {}; m.bonus = false; }
   return m;
 }
+/* ================= 学習日の記録（7日カレンダー用・0:00区切り・直近14日だけ保持） ================= */
+const DAY_OK = 1;   // この問数以上 正解した日に○を付ける
+function dayAdd() {
+  const d = todayJstDateString(), L = userLog.dayLog;
+  L[d] = (L[d] || 0) + 1;
+  const ks = Object.keys(L).sort();
+  while (ks.length > 14) delete L[ks.shift()];
+}
 const mAdd = (k, n) => { const m = mState(); m.p[k] = (m.p[k] || 0) + n; };
 const mMax = (k, v) => { const m = mState(); m.p[k] = Math.max(m.p[k] || 0, v); };
 window.fxM = function (id) {
@@ -160,7 +170,7 @@ handleAnswer = function (correct, btn, word) {
   const st = userLog.wordStatuses[word.id], weak = !!st && st.heat > 0, wasGold = isGold(word.id);
   const r = _ha.apply(this, arguments);
   if (correct && !retryRun) {
-    mAdd("correct", 1); if (weak) mAdd("weak", 1); if (!wasGold && isGold(word.id)) mAdd("gold", 1);
+    mAdd("correct", 1); dayAdd(); if (weak) mAdd("weak", 1); if (!wasGold && isGold(word.id)) mAdd("gold", 1);
     mMax("combo", currentCombo);
   }
   return r;
@@ -399,7 +409,7 @@ function updateBadges() {
     if (!m.bonus && ds.every(d => m.claimed[d.id])) n++;
     n += G.list ? G.list.filter(g => !g.claimed).length : 0;
     setBadge("tb-mission", n > 9 ? "9+" : n || "");
-    setBadge("tb-menu", classOn || !stateSyncOk ? "!" : "");
+    setBadge("tb-menu", !stateSyncOk ? "!" : "");
     const ms = $("hm-mis");
     if (ms) ms.innerHTML = `🎯 今日のミッション <b>${done}/3</b> 達成　📅 ログボ <b>${s.stamps}/7</b>` +
       (n ? ` <span class="tb-dot" style="position:static;display:inline-block">${n > 9 ? "9+" : n}</span>` : "");
@@ -420,7 +430,7 @@ function homeSummary() {
   set("hm-prog", `✅ 完了 ${done}/${tot} 語（${pct}%）`); set("hm-goal", `🎯 今日の目標 ${Math.min(today, 10)}/10問`);
   const b1 = $("hm-bar"), b2 = $("hm-goalbar");
   if (b1) b1.style.width = pct + "%"; if (b2) b2.style.width = Math.min(100, today * 10) + "%";
-  homeActions();
+  homeActions(); homeCal(); homeRank(); rankFetch();
 }
 let HW = null;   // 苦手が一番多いステージ
 function homeActions() {
@@ -436,6 +446,43 @@ function homeActions() {
   }
   HW = best; w.disabled = !best;
   w.innerHTML = "⚠️ 苦手を復習<small>" + (best ? esc(best.u) + "（" + best.n + "語）" : "苦手な単語なし 🎉") + "</small>";
+}
+/* ---- ホームの7日カレンダー ---- */
+function homeCal() {
+  const e = $("hm-cal"); if (!e || !currentStudent) return; ensure();
+  const played = {};
+  (userLog.playLog || []).forEach(p => { if (p && p.timestamp) played[jstDateStringFromMs(p.timestamp)] = 1; });
+  const W = ["日", "月", "火", "水", "木", "金", "土"]; let n = 0, h = "";
+  for (let i = 6; i >= 0; i--) {
+    const d = jstDateStringFromMs(Date.now() - i * 86400e3);
+    const on = (userLog.dayLog[d] || 0) >= DAY_OK || (d < userLog.dayLogSince && !!played[d]);
+    if (on) n++;
+    h += `<div class="hm-d${on ? " on" : ""}${i === 0 ? " today" : ""}">${W[new Date(d + "T00:00:00Z").getUTCDay()]}<i>✔</i></div>`;
+  }
+  e.innerHTML = `<div class="hm-ct">📅 直近7日　<b>${n}/7</b> 日学習</div><div class="hm-row">${h}</div>`;
+}
+
+/* ---- ホームの順位表示（既存の ranking を再利用。5分以内は再取得しない） ---- */
+const RK = { tried: 0 };
+function homeRank() {
+  const e = $("hm-rank"); if (!e) return;
+  if (!currentStudent || currentStudent.rankingEnabled === false || (rankData && rankData.me && rankData.me.enabled === false)) { e.style.display = "none"; return; }
+  e.style.display = "block";
+  const b = rankData && rankData.boards && rankData.boards.volume;
+  if (!b) { e.textContent = "🏆 ランキングを見る ▶"; return; }
+  const parts = [];
+  if (b.grade && b.grade.me) parts.push("同学年 " + b.grade.me.rank + "位");
+  if (b.all && b.all.me) parts.push("全体 " + b.all.me.rank + "位");
+  e.textContent = parts.length ? "🏆 直近7日の学習量　" + parts.join(" ／ ") : "🏆 直近7日の学習量：まだ順位がありません。今日の学習でランキングに載ろう！";
+}
+function rankFetch() {
+  if (!sessionToken || !currentStudent || currentStudent.rankingEnabled === false) return;
+  const now = Date.now();
+  if (rankLoading || (rankData && now - rankFetchedAt < 5 * 60e3) || now - RK.tried < 60e3) return;
+  RK.tried = now;
+  requestSheet({ action: "ranking", token: sessionToken }, 15000).then(r => {
+    if (r && r.result === "success") { rankData = r; rankFetchedAt = Date.now(); }
+  }).catch(() => {}).then(() => homeRank());
 }
 window.fxHomeGo = function (kind) {
   let t = null;
@@ -464,8 +511,7 @@ classCheck = async function () {
   await _cc.apply(this, arguments);
   try {
     classOn = $("cls-on").style.display === "block";
-    const b = $("hm-class");
-    if (b) { b.style.display = classOn ? "block" : "none"; b.textContent = "🔴 授業が開催中：" + ($("cls-on-title").textContent || "") + "（タップして参加）"; }
+    const c = $("cls-card"); if (c) c.classList.toggle("live", classOn);   // 開催中は赤く目立たせる
     updateBadges();
   } catch (e) {}
 };
@@ -513,7 +559,16 @@ body.has-tabs{padding-top:10px;padding-bottom:calc(104px + env(safe-area-inset-b
 .hm-act{border:0;border-radius:12px;padding:12px 8px;color:#fff;font-size:15px;font-weight:bold;cursor:pointer;text-align:center;background:var(--primary-color);min-width:0}
 .hm-act small{display:block;font-weight:normal;font-size:11px;opacity:.85;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hm-act.weak{background:#b36b00}.hm-act:disabled{opacity:.4;cursor:default}
-@media (max-height:700px){#hm-hero{padding:8px 10px;margin-bottom:6px}#hm-sub{display:none}.hm-mascot{font-size:34px}.hm-act{padding:8px 6px}#hm-mis{padding:8px 10px;margin:6px 0}}`;
+#hm-rank{display:none;font-size:12px;margin-top:3px;color:#cfe3ff;cursor:pointer}
+#hm-cal{background:rgba(255,255,255,.06);border-radius:10px;padding:8px 6px;margin-bottom:8px}
+.hm-ct{font-size:12px;color:#cfd6ee;margin:0 4px 4px}.hm-row{display:flex;gap:4px}
+.hm-d{flex:1;text-align:center;font-size:10px;color:#9aa6c6}
+.hm-d i{display:block;width:26px;height:26px;line-height:26px;margin:3px auto 0;border-radius:50%;border:2px solid rgba(255,255,255,.18);font-style:normal;font-size:14px;color:transparent}
+.hm-d.on i{background:var(--success-color);border-color:var(--success-color);color:#fff}
+.hm-d.today{color:var(--secondary-color);font-weight:bold}.hm-d.today i:not(:empty){border-color:var(--secondary-color)}
+#screen-home #cls-card{margin:8px 0;padding:10px 12px}
+#cls-card.live{background:rgba(179,38,30,.3);border:2px solid #ff6b5e}
+@media (max-height:700px){#hm-cal{padding:5px 4px}.hm-d i{width:22px;height:22px;line-height:22px}#hm-hero{padding:8px 10px;margin-bottom:6px}#hm-sub{display:none}.hm-mascot{font-size:34px}.hm-act{padding:8px 6px}#hm-mis{padding:8px 10px;margin:6px 0}}`;
   const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
 
   const app = $("app-container"), home = $("screen-home"), q = s => home.querySelector(s);
@@ -525,18 +580,19 @@ body.has-tabs{padding-top:10px;padding-bottom:calc(104px + env(safe-area-inset-b
   mk("screen-missions", '<h2>🎯 ミッション</h2><div class="tab-body" id="fx-mission-body"></div>');
   mk("screen-menu", '<h2>☰ メニュー</h2><div class="tab-body" id="menu-body"></div>');
   const mb = $("menu-body");
-  [cls, rankB, recB, colB, setB, stats, acct].forEach(e => e && mb.appendChild(e));
-  mb.insertAdjacentHTML("beforeend", '<div style="text-align:center;font-size:11px;color:#666;margin:8px 0">英単語クエスト ver.05.08</div>');
+  [rankB, recB, colB, setB, stats, acct].forEach(e => e && mb.appendChild(e));
+  mb.insertAdjacentHTML("beforeend", '<div style="text-align:center;font-size:11px;color:#666;margin:8px 0">英単語クエスト ver.05.10</div>');
 
   home.innerHTML = `<div id="hm-top"><div id="hm-name"></div><div class="hm-chip">💎 <b id="hm-points">0</b></div><div class="hm-chip">🎫 <b id="hm-tickets">0</b></div><div class="hm-chip">🔥 <b id="hm-streak">1</b>日</div></div>
     <div id="hm-warn" onclick="changeScreen('screen-menu')">⚠ 進捗を同期できていません（タップして確認）</div>
-    <div id="hm-class" onclick="changeScreen('screen-menu')"></div>
-    <div id="hm-hero"><div class="hm-mascot">🦉</div><div class="hm-hbody"><div id="hm-greet"></div><div id="hm-msg"></div><div id="hm-sub"></div>
+    <div id="hm-hero"><div class="hm-mascot">🦉</div><div class="hm-hbody"><div id="hm-greet"></div><div id="hm-msg"></div><div id="hm-sub"></div><div id="hm-rank" onclick="openRankingScreen()"></div>
       <div class="hm-barrow"><span id="hm-goal"></span></div><div class="hm-track"><div id="hm-goalbar" style="width:0"></div></div>
       <div class="hm-barrow"><span id="hm-prog"></span></div><div class="hm-track"><div id="hm-bar" style="width:0"></div></div></div></div>
+    <div id="hm-cal"></div>
     <div id="hm-acts"><button type="button" class="hm-act" id="hm-continue" onclick="fxHomeGo('continue')"></button><button type="button" class="hm-act weak" id="hm-weak" onclick="fxHomeGo('weak')"></button></div>
     <div id="hm-mis" onclick="changeScreen('screen-missions')"></div>`;
   home.insertBefore(pick, $("hm-mis"));
+  if (cls) home.insertBefore(cls, pick);   // 授業参加モードはホームに置く
   adv.style.cssText = "font-size:16px;padding:14px;margin-top:8px"; home.appendChild(adv);
 
   ["screen-ranking", "screen-settings", "screen-collection", "screen-records", "screen-textbook"].forEach(id =>
