@@ -1,8 +1,14 @@
-// features.js ver.05.11 : ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト
+// features.js ver.06.00 : ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
+//
+// 【運用ルール（ver.06.00〜）】 index.html は今後編集しない。画面の変更・機能追加はすべてこのファイルに書く。
+//   ・バージョンを変えるときは、下の APP_VERSION だけを書き換える（画面表示・タイトル・Service Workerのキャッシュ名に反映される）
+//   ・既存の関数は「const _元 = 関数名; 関数名 = function(){ ... _元.apply(this, arguments) ... }」の形で包んで拡張する
+//   ・画面の部品は buildShell() 等でJSから作る（index.html の HTML は書き換えない）
 // index.html の最後（</body>の直前）で <script src="features.js"></script> を読み込む
 (function () {
 "use strict";
 const $ = id => document.getElementById(id);
+const APP_VERSION = "06.00";   // ★ 公開のたびに、ここだけを変更する
 const RW = [55, 30, 12, 3], RN = ["N", "R", "SR", "SSR"];
 const RCOL = { N: "#4a90e2", R: "#c0c8d4", SR: "#f5c542", SSR: "#ff5fd2" };
 const RNG = { // [最小, 最大, 刻み]
@@ -226,6 +232,7 @@ changeScreen = function (id) {
     if (id === "screen-home" || id === "screen-missions") renderHome();
     if (id === "screen-home") homeSummary();
     if (id === "screen-gacha") gachaInfo();
+    if (id === "screen-gradeTop") renderGradePickups();
     const isTab = TAB_IDS.includes(id), nav = $("tabbar");
     document.body.classList.toggle("has-tabs", isTab);
     if (nav) { nav.style.display = isTab ? "block" : "none"; nav.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.s === id)); }
@@ -528,7 +535,39 @@ buildPickupList = function () {      // ホームには最大2件だけ表示し
       list.appendChild(t);
     }
   } catch (e) {}
+  try { renderGradePickups(); } catch (e) {}
 };
+
+/* ===== 冒険タブ（学年選択）にもピックアップ単元を表示 ===== */
+function renderGradePickups() {
+  const scr = $("screen-gradeTop"); if (!scr || !currentStudent) return;
+  let box = $("fx-gp");
+  if (!box) {
+    box = document.createElement("div"); box.id = "fx-gp"; box.className = "stats-box"; box.style.display = "none";
+    box.innerHTML = '<div style="color:var(--secondary-color);font-weight:bold;margin-bottom:8px">📌 今週のピックアップ</div><div id="fx-gp-list"></div>';
+    scr.insertBefore(box, scr.firstChild);
+  }
+  const list = $("fx-gp-list"); list.innerHTML = "";
+  const esc = t => String(t == null ? "" : t).replace(/[&<>"]/g, x => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[x]));
+  const school = currentStudent.school || "", grade = currentStudent.grade || "", tb = currentStudent.textbook || "sanseido";
+  const items = (PICKUPS || []).filter(p => {      // ホームと同じ絞り込み
+    if (p.school && p.school !== school) return false;
+    if (p.grade && p.grade !== grade) return false;
+    if ((p.textbook || "sanseido") !== tb) return false;
+    return courseData[p.unit] && courseData[p.unit][p.courseGrade];
+  });
+  if (!items.length) { box.style.display = "none"; return; }
+  items.forEach(p => {
+    const words = wordsOf(p.unit, p.courseGrade), gold = getGoldCount(p.unit, p.courseGrade);
+    const card = document.createElement("div"); card.className = "unit-card";
+    card.innerHTML = `<div style="flex:1;"><div>${esc(p.unit)}<span class="badge-tag" style="background:var(--secondary-color);color:#1a1a2e;">おすすめ</span></div>
+      <div class="meta">${esc(p.courseGrade)} ・ ${words.length} 語 ・ ゴールド ${gold}/${words.length}</div>
+      <div class="progress-track"><div class="progress-fill" style="width:${words.length ? gold / words.length * 100 : 0}%;"></div></div></div><div style="margin-left:10px;">▶</div>`;
+    card.onclick = () => { selectedGrade = p.courseGrade; selectedUnit = p.unit; readyBackScreen = "screen-gradeTop"; setupReadyScreen(); };
+    list.appendChild(card);
+  });
+  box.style.display = "block";
+}
 
 function buildShell() {
   const css = `
@@ -582,7 +621,7 @@ body.has-tabs{padding-top:10px;padding-bottom:calc(104px + env(safe-area-inset-b
   const mb = $("menu-body");
   [rankB, recB, colB, setB, stats, acct].forEach(e => e && mb.appendChild(e));
   mb.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-sub" style="margin-top:14px;color:#ff9a9a" onclick="fxLogout()">🚪 ログアウト</button><div style="text-align:center;font-size:11px;color:#999;margin-top:2px">この端末に保存したログイン情報も削除されます</div>');
-  mb.insertAdjacentHTML("beforeend", '<div style="text-align:center;font-size:11px;color:#666;margin:8px 0">英単語クエスト ver.05.11</div>');
+  mb.insertAdjacentHTML("beforeend", '<div style="text-align:center;font-size:11px;color:#666;margin:8px 0">英単語クエスト ver.' + APP_VERSION + '</div>');
 
   home.innerHTML = `<div id="hm-top"><div id="hm-name"></div><div class="hm-chip">💎 <b id="hm-points">0</b></div><div class="hm-chip">🎫 <b id="hm-tickets">0</b></div><div class="hm-chip">🔥 <b id="hm-streak">1</b>日</div></div>
     <div id="hm-warn" onclick="changeScreen('screen-menu')">⚠ 進捗を同期できていません（タップして確認）</div>
@@ -615,7 +654,13 @@ body.has-tabs{padding-top:10px;padding-bottom:calc(104px + env(safe-area-inset-b
 }
 buildShell();
 
-/* ================= PWAのみ：ログイン情報を端末に保存して自動ログイン（ver.05.11） =================
+/* ---- バージョン表記をJSから反映（index.html の ver.05.05 は書き換えない） ---- */
+(function applyVersion() {
+  document.title = "英単語クエスト ver." + APP_VERSION;
+  const sm = document.querySelector("#screen-login h1 small"); if (sm) sm.textContent = "ver." + APP_VERSION;
+})();
+
+/* ================= PWAのみ：ログイン情報を端末に保存して自動ログイン =================
    保存するのは生徒番号と合言葉（この端末の localStorage のみ）。通常のブラウザでは保存も自動ログインもしない。
    通信エラーのときは保存を残し、サーバーが「認証NG」と返したときだけ消す。ログアウトで必ず消える。 */
 const REM_KEY = "eq_remember";
@@ -673,7 +718,7 @@ buildRemember();
 if ("serviceWorker" in navigator) {
   let reloaded = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; location.reload(); } });
-  navigator.serviceWorker.register("sw.js").then(reg => {
+  navigator.serviceWorker.register("sw.js?v=" + APP_VERSION).then(reg => {   // バージョンが変わると新しいSWとして入れ替わる
     const ask = w => {
       const bar = document.createElement("div");
       bar.style.cssText = "position:fixed;left:10px;right:10px;bottom:10px;z-index:99;background:#f5a623;color:#1a1a2e;padding:10px;border-radius:10px;text-align:center;font-weight:bold";
