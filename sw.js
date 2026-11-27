@@ -1,5 +1,5 @@
 // ★ index.html / features.js / data_*.js を更新して公開するときは、この VERSION も必ず変更する
-const VERSION = "eq-05.10";
+const VERSION = "eq-05.11";
 const CORE = ["./", "index.html", "features.js", "manifest.json", "icon-192.png", "icon-512.png"];
 // 管理画面・授業コンソール・成績書・設定ファイルは絶対にPWAの対象にしない（SWは何も介入しない）
 const EXCLUDE = /^(admin|live_teacher|report|config)/i;

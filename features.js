@@ -1,4 +1,4 @@
-// features.js ver.05.10 : ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加
+// features.js ver.05.11 : ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト
 // index.html の最後（</body>の直前）で <script src="features.js"></script> を読み込む
 (function () {
 "use strict";
@@ -581,7 +581,8 @@ body.has-tabs{padding-top:10px;padding-bottom:calc(104px + env(safe-area-inset-b
   mk("screen-menu", '<h2>☰ メニュー</h2><div class="tab-body" id="menu-body"></div>');
   const mb = $("menu-body");
   [rankB, recB, colB, setB, stats, acct].forEach(e => e && mb.appendChild(e));
-  mb.insertAdjacentHTML("beforeend", '<div style="text-align:center;font-size:11px;color:#666;margin:8px 0">英単語クエスト ver.05.10</div>');
+  mb.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-sub" style="margin-top:14px;color:#ff9a9a" onclick="fxLogout()">🚪 ログアウト</button><div style="text-align:center;font-size:11px;color:#999;margin-top:2px">この端末に保存したログイン情報も削除されます</div>');
+  mb.insertAdjacentHTML("beforeend", '<div style="text-align:center;font-size:11px;color:#666;margin:8px 0">英単語クエスト ver.05.11</div>');
 
   home.innerHTML = `<div id="hm-top"><div id="hm-name"></div><div class="hm-chip">💎 <b id="hm-points">0</b></div><div class="hm-chip">🎫 <b id="hm-tickets">0</b></div><div class="hm-chip">🔥 <b id="hm-streak">1</b>日</div></div>
     <div id="hm-warn" onclick="changeScreen('screen-menu')">⚠ 進捗を同期できていません（タップして確認）</div>
@@ -613,6 +614,60 @@ body.has-tabs{padding-top:10px;padding-bottom:calc(104px + env(safe-area-inset-b
   document.body.appendChild(nav);
 }
 buildShell();
+
+/* ================= PWAのみ：ログイン情報を端末に保存して自動ログイン（ver.05.11） =================
+   保存するのは生徒番号と合言葉（この端末の localStorage のみ）。通常のブラウザでは保存も自動ログインもしない。
+   通信エラーのときは保存を残し、サーバーが「認証NG」と返したときだけ消す。ログアウトで必ず消える。 */
+const REM_KEY = "eq_remember";
+const isPwa = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+function remLoad() { try { const r = JSON.parse(localStorage.getItem(REM_KEY) || "null"); return r && r.n && r.p ? r : null; } catch (e) { return null; } }
+function remSave(n, p) { try { localStorage.setItem(REM_KEY, JSON.stringify({ n: n, p: p, at: Date.now() })); } catch (e) {} }
+function remClear() { try { localStorage.removeItem(REM_KEY); } catch (e) {} }
+
+function buildRemember() {      // ログイン画面に「この端末で保存」（PWAのときだけ表示）
+  if (!isPwa()) return;
+  const box = document.querySelector("#screen-login .stats-box"); if (!box || $("fx-rem")) return;
+  const d = document.createElement("label");
+  d.style.cssText = "display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:#ccc;margin:0 0 10px;cursor:pointer";
+  d.innerHTML = '<input type="checkbox" id="fx-rem" checked style="width:20px;height:20px"> この端末でログイン状態を保存する';
+  box.insertAdjacentElement("afterend", d);
+}
+const _pl = proceedLogin;
+proceedLogin = function (student, token) {      // ログイン成功時に保存（チェックを外していたら削除）
+  try {
+    const cb = $("fx-rem");
+    if (isPwa() && cb) { if (cb.checked) remSave($("loginNumber").value.trim(), $("loginPass").value.trim()); else remClear(); }
+  } catch (e) {}
+  return _pl.apply(this, arguments);
+};
+let autoBusy = false;
+function autoLogin() {
+  const r = remLoad(); if (!r || !isPwa() || autoBusy || currentStudent) return;
+  autoBusy = true;
+  const err = $("loginError"), btn = $("loginBtn");
+  $("loginNumber").value = r.n; $("loginPass").value = r.p; if ($("fx-rem")) $("fx-rem").checked = true;
+  btn.disabled = true; btn.innerText = "自動ログイン中…"; err.style.color = "#aaa"; err.innerText = "保存したログイン情報で入ります";
+  requestSheetRetry({ action: "login", number: r.n, passcode: r.p }, { timeoutMs: 10000, retries: 2, backoffMs: 2500 }).then(res => {
+    err.style.color = "";
+    if (res && res.result === "success" && res.student && res.token) { err.innerText = ""; proceedLogin(res.student, res.token); return; }
+    remClear(); $("loginPass").value = ""; btn.disabled = false; btn.innerText = "ログイン";   // 合言葉の変更など：保存を捨てて入力し直してもらう
+    err.innerText = "保存していたログイン情報が使えません。もう一度入力してください";
+  }).catch(() => {     // 通信できないだけなので保存は残す
+    err.style.color = ""; btn.disabled = false; btn.innerText = "ログイン";
+    err.innerText = "通信できませんでした。電波の良い場所で「ログイン」を押してください";
+  }).then(() => { autoBusy = false; });
+}
+window.fxLogout = function () {
+  if (!confirm("ログアウトしますか？\nこの端末に保存したログイン情報も削除されます。")) return;
+  remClear();
+  try { if (stateSyncOk) pushStateToSheet(); flushPendingSessions(); } catch (e) {}   // 直前の進捗を送ってから戻る
+  setTimeout(() => location.reload(), 800);
+};
+buildRemember();
+(function () {
+  const go = () => setTimeout(autoLogin, 0);      // index.html の onload（ピックアップ先読み）のあとに実行
+  if (document.readyState === "complete") go(); else window.addEventListener("load", go);
+})();
 
 /* ================= PWA：Service Worker登録と更新通知 ================= */
 if ("serviceWorker" in navigator) {
