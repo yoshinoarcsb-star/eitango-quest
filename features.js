@@ -287,6 +287,96 @@ window.fxGiftAll = async function () {
   giftRender(ok + "件受け取りました" + (bad ? "（" + bad + "件は通信エラー。もう一度お試しください）" : "")); renderHome();
 };
 
+/* ================= アイテム選択（クエスト準備）：系統タブ／個数まとめ／装備スロット ================= */
+const IT_TABS = [["all", "すべて"], ["boost", "💥"], ["injector", "🧪"], ["multiplier", "🌟"], ["delay", "⏳"]];
+const IT_TITLE = { boost: "💥 基礎点にプラス", injector: "🧪 終了時に合計へプラス", multiplier: "🌟 最終スコアに倍率", delay: "⏳ 制限時間を延長" };
+const itSel = {}; let itTab = "all";
+const ikey = it => it.type + "|" + it.value;
+const vtext = (type, v) => type === "multiplier" ? "×" + v : type === "delay" ? "+" + v + "秒" : "+" + v;
+function rarOf(it) {   // ガチャ改修前の古いアイテムは、値からレア度を判定する
+  if (it.rarity) return it.rarity;
+  const r = RNG[it.type]; if (!r) return "N";
+  for (const k of RN) { if (it.value >= r[k][0] - 1e-9 && it.value <= r[k][1] + 1e-9) return k; }
+  return "N";
+}
+function itGroups() {
+  const m = {};
+  userLog.inventory.forEach(it => { const k = ikey(it); (m[k] = m[k] || { key: k, type: it.type, value: it.value, rar: rarOf(it), n: 0 }).n++; });
+  return Object.values(m).sort((a, b) => RN.indexOf(b.rar) - RN.indexOf(a.rar) || b.value - a.value);
+}
+const itTotal = () => Object.values(itSel).reduce((a, b) => a + b, 0);
+function itRender() {
+  const box = $("item-checklist"); if (!box) return;
+  const gs = itGroups();
+  if (!gs.length) { box.innerHTML = '<div style="font-size:13px;color:#888">所持アイテムがありません（ガチャで入手できます）</div>'; return; }
+  const old = $("fx-it-list"), top = old ? old.scrollTop : 0;
+  const total = itTotal(), chosen = [];
+  let b = 0, inj = 0, mul = 1, d = 0;
+  gs.forEach(g => {
+    const n = itSel[g.key] || 0;
+    for (let i = 0; i < n; i++) chosen.push(g);
+    if (g.type === "boost") b += g.value * n; else if (g.type === "injector") inj += g.value * n;
+    else if (g.type === "multiplier") mul *= Math.pow(g.value, n); else d += g.value * n;
+  });
+  let h = '<div style="display:grid;grid-template-columns:repeat(' + MAX_EQUIPPED_ITEMS + ',1fr);gap:6px;margin-bottom:6px">';
+  for (let i = 0; i < MAX_EQUIPPED_ITEMS; i++) {
+    const g = chosen[i];
+    h += g ? `<div onclick="fxIt('${g.key}',-1)" style="border:2px solid ${RCOL[g.rar]};border-radius:8px;padding:6px 2px;text-align:center;font-size:12px;cursor:pointer">${INFO[g.type][0]}<br><b>${vtext(g.type, g.value)}</b><br><span style="color:#999">タップで外す</span></div>`
+      : '<div style="border:2px dashed #555;border-radius:8px;padding:6px 2px;text-align:center;font-size:12px;color:#666">空き<br>&nbsp;<br>&nbsp;</div>';
+  }
+  const parts = [b ? "基礎点 +" + b : "", inj ? "終了時 +" + inj : "", mul > 1 ? "最終 ×" + mul.toFixed(2) : "", d ? "時間 +" + d + "秒" : ""].filter(Boolean);
+  h += `</div><div style="font-size:12px;color:var(--secondary-color);margin-bottom:6px">装備 ${total}/${MAX_EQUIPPED_ITEMS}：${parts.join(" ／ ") || "未選択"}</div>`;
+  if (userLog.lastEquip && userLog.lastEquip.length) h += '<button type="button" class="btn btn-sub" style="margin:0 0 6px;padding:6px;font-size:12px" onclick="fxItLast()">↺ 前回と同じ装備</button>';
+  h += '<div style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap">' + IT_TABS.map(([t, l]) => {
+    const c = t === "all" ? userLog.inventory.length : userLog.inventory.filter(x => x.type === t).length;
+    return `<button type="button" onclick="fxItTab('${t}')" style="flex:1;padding:6px 2px;border-radius:14px;border:1px solid #555;font-size:12px;color:#fff;background:${t === itTab ? "var(--primary-color)" : "rgba(255,255,255,.08)"}">${l} ${c}</button>`;
+  }).join("") + "</div>";
+  if (itTab !== "all") h += `<div style="font-size:11px;color:#999;margin-bottom:4px">${IT_TITLE[itTab]}</div>`;
+  h += '<div id="fx-it-list" style="max-height:34vh;overflow-y:auto">';
+  const shown = gs.filter(g => itTab === "all" || g.type === itTab);
+  h += shown.map(g => {
+    const n = itSel[g.key] || 0, plus = total >= MAX_EQUIPPED_ITEMS || n >= g.n;
+    const bs = "width:34px;height:34px;border-radius:8px;border:0;font-size:18px;color:#fff;background:var(--primary-color)";
+    return `<div style="display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid rgba(255,255,255,.08)">
+      <div style="flex:1;min-width:0;font-size:13px"><b style="color:${RCOL[g.rar]}">[${g.rar}]</b> ${INFO[g.type][0]} ${INFO[g.type][1]} <b>${vtext(g.type, g.value)}</b>
+      <div style="font-size:11px;color:#999">${INFO[g.type][2](g.value)}</div></div>
+      <div style="font-size:12px;color:#ccc;white-space:nowrap">所持×${g.n}</div>
+      <button type="button" style="${bs}${n ? "" : ";opacity:.3"}" onclick="fxIt('${g.key}',-1)">−</button>
+      <b style="min-width:14px;text-align:center">${n}</b>
+      <button type="button" style="${bs}${plus ? ";opacity:.3" : ""}" onclick="fxIt('${g.key}',1)">＋</button></div>`;
+  }).join("") || '<div style="font-size:13px;color:#888;padding:8px">この系統のアイテムはありません</div>';
+  box.innerHTML = h + "</div>";
+  const nl = $("fx-it-list"); if (nl) nl.scrollTop = top;
+}
+window.fxIt = function (key, dlt) {
+  const g = itGroups().find(x => x.key === key); if (!g) return;
+  const cur = itSel[key] || 0;
+  if (dlt > 0 && (itTotal() >= MAX_EQUIPPED_ITEMS || cur >= g.n)) return;
+  if (dlt < 0 && cur <= 0) return;
+  itSel[key] = cur + dlt; if (!itSel[key]) delete itSel[key];
+  itRender();
+};
+window.fxItTab = t => { itTab = t; itRender(); };
+window.fxItLast = function () {
+  Object.keys(itSel).forEach(k => delete itSel[k]);
+  const have = {}; userLog.inventory.forEach(it => { have[ikey(it)] = (have[ikey(it)] || 0) + 1; });
+  (userLog.lastEquip || []).forEach(e => {
+    const k = ikey(e);
+    if (itTotal() < MAX_EQUIPPED_ITEMS && (itSel[k] || 0) < (have[k] || 0)) itSel[k] = (itSel[k] || 0) + 1;
+  });
+  itRender();
+};
+buildItemChecklist = function () { Object.keys(itSel).forEach(k => delete itSel[k]); itTab = "all"; itRender(); };
+getSelectedItemIndexes = function () {     // startQuest が使う。選んだ種類ごとに、所持している分から必要な個数を割り当てる
+  const idxs = [];
+  Object.keys(itSel).forEach(k => {
+    let n = itSel[k];
+    userLog.inventory.forEach((it, i) => { if (n > 0 && ikey(it) === k) { idxs.push(i); n--; } });
+  });
+  if (idxs.length) userLog.lastEquip = idxs.map(i => ({ type: userLog.inventory[i].type, value: userLog.inventory[i].value }));
+  return idxs;
+};
+
 /* ================= PWA：Service Worker登録と更新通知 ================= */
 if ("serviceWorker" in navigator) {
   let reloaded = false;

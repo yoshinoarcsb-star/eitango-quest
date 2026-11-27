@@ -1703,6 +1703,12 @@ function updateGiftPreview() {
     const el = document.getElementById("gf-preview");
     if (el) el.innerText = "現在の対象生徒: " + giftTargets().list.length + " 名";
 }
+function giftErrText(e) {
+    const m = String((e && e.message) || "");
+    if (/^http_[45]/.test(m)) return "Edge Function（smart-service）に処理の追加が必要です";
+    if (e && e.name === "AbortError") return "タイムアウトしました。もう一度お試しください";
+    return "通信できませんでした（" + m + "）";
+}
 function sendGift() {
     const msg = document.getElementById("gf-msgbox"); msg.className = "msg";
     const fail = t => { msg.className = "msg err"; msg.innerText = t; };
@@ -1720,8 +1726,8 @@ function sendGift() {
         targetNumbers: tg.list.map(s => String(s.number)), targetDesc: tg.desc,
         expiresAt: new Date(Date.now() + days * 86400000).toISOString() }, 30000).then(res => {
         if (res && res.result === "success") { msg.className = "msg ok"; msg.innerText = tg.list.length + " 名に送信しました"; loadGifts(); }
-        else fail("送信に失敗しました（Edge Functionに adminGiftCreate が必要です）");
-    }).catch(() => fail("通信エラーが発生しました"));
+        else fail("送信に失敗しました" + (res && res.message ? "（" + res.message + "）" : "（サーバーが adminGiftCreate に未対応の可能性があります）"));
+    }).catch(e => fail(giftErrText(e)));
 }
 function loadGifts() {
     requestSheetRetry({ action: "adminGifts" }, { timeoutMs: 30000, retries: 1, backoffMs: 2000 }).then(res => {
@@ -1734,12 +1740,12 @@ function loadGifts() {
                 <td>${g.claimCount} / ${g.targetCount}（${pct(g.claimCount, g.targetCount)}%）</td><td>${formatDateTime(g.expiresAt)}</td>
                 <td>${st || `<button class="btn danger small" onclick="revokeGift('${escapeAttr(g.id)}')">取り消し</button>`}</td></tr>`;
         }).join("") || '<tr><td colspan="7" style="color:#999;">送信履歴はありません</td></tr>';
-    }).catch(() => { document.getElementById("gf-tbody").innerHTML = '<tr><td colspan="7" style="color:#999;">履歴を取得できませんでした（Edge Function未対応の可能性があります）</td></tr>'; });
+    }).catch(e => { document.getElementById("gf-tbody").innerHTML = '<tr><td colspan="7" style="color:#e94560;">履歴を取得できませんでした：' + escapeHtml(giftErrText(e)) + '</td></tr>'; });
 }
 function revokeGift(id) {
     if (!confirm("このプレゼントを取り消します（未受取の生徒は受け取れなくなります）。よろしいですか？")) return;
     requestSheet({ action: "adminGiftRevoke", id }).then(res => { if (res && res.result === "success") loadGifts(); else alert("取り消せませんでした"); })
-        .catch(() => alert("通信エラーが発生しました"));
+        .catch(e => alert(giftErrText(e)));
 }
 
 /* ============ ユーティリティ ============ */
