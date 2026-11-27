@@ -1,4 +1,4 @@
-// features.js ver.06.02 : プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
+// features.js ver.06.03 : 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
 //
 // 【運用ルール（ver.06.00〜）】 index.html は今後編集しない。画面の変更・機能追加はすべてこのファイルに書く。
 //   ・バージョンを変えるときは、下の APP_VERSION だけを書き換える（画面表示・タイトル・Service Workerのキャッシュ名に反映される）
@@ -8,7 +8,7 @@
 (function () {
 "use strict";
 const $ = id => document.getElementById(id);
-const APP_VERSION = "06.02";   // ★ 公開のたびに、ここだけを変更する
+const APP_VERSION = "06.03";   // ★ 公開のたびに、ここだけを変更する
 const RW = [55, 30, 12, 3], RN = ["N", "R", "SR", "SSR"];
 const RCOL = { N: "#4a90e2", R: "#c0c8d4", SR: "#f5c542", SSR: "#ff5fd2" };
 const RNG = { // [最小, 最大, 刻み]
@@ -407,6 +407,18 @@ window.fxBugSend = async function () {
   } catch (e) {}
   note.textContent = msg; btn.disabled = false; BUG.busy = false;   // 入力した内容は残す
 };
+
+/* ================= 授業モード：授業の途中は「授業から出る」を隠す（終了・解散後だけ「ホームに戻る」を表示） ================= */
+(function () {
+  const _cj = clsJoin;
+  clsJoin = async function () { const m = $("cls-msg"); if (m) m.textContent = ""; return _cj.apply(this, arguments); };   // 前回の「終了しました」表示を残さない
+  setInterval(() => {
+    const b = document.querySelector('#screen-live button[onclick="clsLeave()"]'); if (!b) return;
+    const st = cls && cls.room ? cls.room.status : "", m = $("cls-msg");
+    const ended = !cls || st === "finished" || st === "closed" || !!(m && /終了/.test(m.textContent));
+    b.style.display = ended ? "" : "none"; b.textContent = "ホームに戻る";
+  }, 500);
+})();
 
 /* ================= アイテム選択（クエスト準備）：系統タブ／個数まとめ／装備スロット ================= */
 const IT_TABS = [["all", "すべて"], ["boost", "💥"], ["injector", "🧪"], ["multiplier", "🌟"], ["delay", "⏳"]];
