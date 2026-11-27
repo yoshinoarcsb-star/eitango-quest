@@ -120,6 +120,8 @@
         <button onclick="switchTab('aggregate')" id="tab-btn-aggregate">期間集計</button>
         <button onclick="switchTab('pickup')" id="tab-btn-pickup">ピックアップ単元</button>
         <button onclick="switchTab('gift')" id="tab-btn-gift">プレゼント</button>
+        <button onclick="switchTab('message')" id="tab-btn-message">メッセージ</button>
+        <button onclick="switchTab('bug')" id="tab-btn-bug">バグ報告</button>
     </div>
 
     <div id="loading-overlay">データを読み込んでいます…</div>
@@ -383,6 +385,51 @@
             </div>
         </div>
 
+        <!-- ============ メッセージ ============ -->
+        <div id="screen-message" class="screen">
+            <div class="panel">
+                <h2>✉️ メッセージを送る</h2>
+                <div class="count-note">対象は「送信ボタンを押した時点の生徒」で固定されます。校舎・学年・教材が未選択なら全員が対象、生徒番号を入力した場合はその番号だけが対象です。本文中の https:// のURLは、生徒の画面でリンクになります。</div>
+                <div class="pk-field"><b style="font-size:13px;">校舎</b><div id="ms-sc-checks"></div></div>
+                <div class="pk-field"><b style="font-size:13px;">学年</b><div id="ms-gr-checks"></div></div>
+                <div class="add-form">
+                    <label class="f">教材<select id="ms-tb" onchange="updateMsgPreview()"></select></label>
+                    <label class="f" style="flex:1;min-width:220px;">生徒番号を直接指定（空白・カンマ・改行区切り）<textarea id="ms-nums" rows="2" oninput="updateMsgPreview()" style="background:#0f1730;color:#fff;border:1px solid #444;border-radius:6px;padding:8px;"></textarea></label>
+                </div>
+                <div class="add-form" style="margin-top:10px;">
+                    <label class="f">タイトル<input type="text" id="ms-title" maxlength="40" style="width:260px;"></label>
+                    <label class="f">表示期間(日・0=ずっと)<input type="number" id="ms-days" min="0" value="30" style="width:90px;"></label>
+                    <label class="chk" style="align-self:flex-end;"><input type="checkbox" id="ms-imp"> 📌 重要（一覧の先頭に固定）</label>
+                </div>
+                <label class="f" style="margin-top:10px;">本文（1000文字まで）<textarea id="ms-body" rows="5" maxlength="1000" style="width:100%;box-sizing:border-box;background:#0f1730;color:#fff;border:1px solid #444;border-radius:6px;padding:8px;"></textarea></label>
+                <div class="count-note" id="ms-preview" style="margin-top:10px;"></div>
+                <button class="btn" onclick="sendMsg()">✉️ 送信</button>
+                <div class="msg" id="ms-msgbox"></div>
+            </div>
+            <div class="panel">
+                <h2 style="font-size:15px;">送信履歴</h2>
+                <div class="table-wrap"><table>
+                    <thead><tr><th>送信日時</th><th>タイトル / 本文</th><th>対象</th><th>既読</th><th>表示期限</th><th></th></tr></thead>
+                    <tbody id="ms-tbody"></tbody></table></div>
+            </div>
+        </div>
+
+        <!-- ============ バグ報告 ============ -->
+        <div id="screen-bug" class="screen">
+            <div class="panel">
+                <h2>🐛 バグ報告（生徒からの受信箱）</h2>
+                <div class="filter-row">
+                    <label class="f">状態<select id="bg-filter" onchange="renderBugs()">
+                        <option value="open">未対応・確認中</option><option value="">すべて</option><option value="new">未対応</option>
+                        <option value="checking">確認中</option><option value="done">対応済み</option><option value="wontfix">対応しない</option></select></label>
+                    <button class="btn" onclick="loadBugs()">更新</button>
+                </div>
+                <div class="table-wrap" style="max-height:none;"><table>
+                    <thead><tr><th>日時</th><th>生徒</th><th>種類</th><th>内容</th><th>環境</th><th>状態 / メモ</th></tr></thead>
+                    <tbody id="bg-tbody"></tbody></table></div>
+            </div>
+        </div>
+
         <!-- ============ ピックアップ単元 ============ -->
         <div id="screen-pickup" class="screen">
             <div class="panel">
@@ -640,6 +687,8 @@ const TAB_REQUIRES = {
     aggregate: ["sessions"],
     pickup: ["pickups"],
     gift: [],
+    message: [],
+    bug: [],
 };
 
 let loadDays = 30; // 成績データの取得期間（0=すべて）。軽さ優先で初期値は直近30日
@@ -677,6 +726,8 @@ function renderTab(name) {
     else if (name === "aggregate") renderAggregate();
     else if (name === "pickup") { buildPickupUnitOptions(); renderPickups(); }
     else if (name === "gift") { updateGiftPreview(); loadGifts(); }
+    else if (name === "message") { updateMsgPreview(); loadMessages(); }
+    else if (name === "bug") loadBugs();
 }
 
 /* ---- 起動時に読むのは生徒一覧だけ（動作を軽くするため、進捗や成績は必要なときに取得） ---- */
@@ -1748,6 +1799,93 @@ function revokeGift(id) {
         .catch(e => alert(giftErrText(e)));
 }
 
+/* ============ メッセージ（要：Edge Functionに adminMessageCreate / adminMessages / adminMessageRevoke） ============ */
+function buildMsgChecks() {
+    const mk = (cls, vals) => vals.map(v => `<label class="chk"><input type="checkbox" class="${cls}" value="${escapeAttr(v)}" onchange="updateMsgPreview()"> ${escapeHtml(v)}</label>`).join("");
+    document.getElementById("ms-sc-checks").innerHTML = mk("ms-sc", SCHOOLS);
+    document.getElementById("ms-gr-checks").innerHTML = mk("ms-gr", GRADE_OPTIONS);
+    document.getElementById("ms-tb").innerHTML = '<option value="">すべて</option>' + textbookOptionsHtml("");
+}
+function msgTargets() {
+    const chk = c => Array.from(document.querySelectorAll("." + c + ":checked")).map(x => x.value);
+    const sc = chk("ms-sc"), gr = chk("ms-gr"), tb = document.getElementById("ms-tb").value;
+    const nums = document.getElementById("ms-nums").value.split(/[\s,、]+/).filter(Boolean);
+    if (nums.length) { const set = new Set(nums); const list = allStudents.filter(s => set.has(String(s.number))); return { list, desc: "番号指定 " + list.length + "名" }; }
+    const list = allStudents.filter(s => (!sc.length || sc.includes(s.school || "")) && (!gr.length || gr.includes(s.grade || "")) && (!tb || tbOf(s) === tb));
+    return { list, desc: [sc.join("・") || "全校舎", gr.join("・") || "全学年", tb ? tbLabel(tb) : "全教材"].join(" / ") };
+}
+function updateMsgPreview() {
+    const el = document.getElementById("ms-preview");
+    if (el) el.innerText = "現在の対象生徒: " + msgTargets().list.length + " 名";
+}
+function sendMsg() {
+    const box = document.getElementById("ms-msgbox"); box.className = "msg";
+    const fail = t => { box.className = "msg err"; box.innerText = t; };
+    const title = document.getElementById("ms-title").value.trim(), body = document.getElementById("ms-body").value.trim();
+    const days = Math.max(0, parseInt(document.getElementById("ms-days").value, 10) || 0), tg = msgTargets();
+    if (!title) return fail("タイトルを入力してください");
+    if (!body) return fail("本文を入力してください");
+    if (!tg.list.length) return fail("対象の生徒がいません");
+    if (!confirm(`「${title}」を ${tg.list.length} 名に送信します。\n対象は今この時点の生徒で固定されます。よろしいですか？`)) return;
+    box.innerText = "送信中…";
+    requestSheet({ action: "adminMessageCreate", title, body, important: document.getElementById("ms-imp").checked,
+        targetNumbers: tg.list.map(s => String(s.number)), targetDesc: tg.desc,
+        expiresAt: days ? new Date(Date.now() + days * 86400000).toISOString() : null }, 30000).then(res => {
+        if (res && res.result === "success") {
+            box.className = "msg ok"; box.innerText = tg.list.length + " 名に送信しました";
+            document.getElementById("ms-title").value = ""; document.getElementById("ms-body").value = ""; loadMessages();
+        } else fail("送信に失敗しました" + (res && res.message ? "（" + res.message + "）" : ""));
+    }).catch(e => fail(giftErrText(e)));
+}
+function loadMessages() {
+    requestSheetRetry({ action: "adminMessages" }, { timeoutMs: 30000, retries: 1, backoffMs: 2000 }).then(res => {
+        if (!res || res.result !== "success") throw new Error("bad");
+        document.getElementById("ms-tbody").innerHTML = (res.messages || []).map(m => {
+            const exp = m.expiresAt ? Date.parse(m.expiresAt) : 0, st = m.revoked ? "取消済み" : (exp && exp < Date.now()) ? "期限切れ" : "";
+            return `<tr><td>${formatDateTime(m.createdAt)}</td><td>${m.important ? "📌 " : ""}<b>${escapeHtml(m.title)}</b><br><span style="color:#aaa;font-size:12px;">${escapeHtml(String(m.body || "").slice(0, 60))}</span></td>
+                <td>${escapeHtml(m.targetDesc || "")}（${m.targetCount}名）</td><td>${m.readCount} / ${m.targetCount}（${pct(m.readCount, m.targetCount)}%）</td>
+                <td>${m.expiresAt ? formatDateTime(m.expiresAt) : "なし"}</td>
+                <td>${st || `<button class="btn danger small" onclick="revokeMsg('${escapeAttr(m.id)}')">取り消し</button>`}</td></tr>`;
+        }).join("") || '<tr><td colspan="6" style="color:#999;">送信履歴はありません</td></tr>';
+    }).catch(e => { document.getElementById("ms-tbody").innerHTML = '<tr><td colspan="6" style="color:#e94560;">履歴を取得できませんでした：' + escapeHtml(giftErrText(e)) + '</td></tr>'; });
+}
+function revokeMsg(id) {
+    if (!confirm("このメッセージを取り消します（生徒の画面から消えます）。よろしいですか？")) return;
+    requestSheet({ action: "adminMessageRevoke", id }).then(res => { if (res && res.result === "success") loadMessages(); else alert("取り消せませんでした"); })
+        .catch(e => alert(giftErrText(e)));
+}
+
+/* ============ バグ報告（要：Edge Functionに adminBugReports / adminBugUpdate） ============ */
+let allBugs = [];
+const BUG_ST = { new: "未対応", checking: "確認中", done: "対応済み", wontfix: "対応しない" };
+const SCREEN_NAMES = { "screen-home": "ホーム", "screen-gradeTop": "冒険", "screen-gacha": "ガチャ", "screen-missions": "ミッション", "screen-ranking": "ランキング", "screen-settings": "設定", "screen-records": "成績", "screen-collection": "コレクション" };
+function loadBugs() {
+    requestSheetRetry({ action: "adminBugReports" }, { timeoutMs: 30000, retries: 1, backoffMs: 2000 }).then(res => {
+        if (!res || res.result !== "success") throw new Error("bad");
+        allBugs = res.reports || []; renderBugs();
+    }).catch(e => { document.getElementById("bg-tbody").innerHTML = '<tr><td colspan="6" style="color:#e94560;">取得できませんでした：' + escapeHtml(giftErrText(e)) + '</td></tr>'; });
+}
+function renderBugs() {
+    const f = document.getElementById("bg-filter").value;
+    const list = allBugs.filter(b => !f || (f === "open" ? (b.status === "new" || b.status === "checking") : b.status === f));
+    const n = allBugs.filter(b => b.status === "new").length;
+    document.getElementById("tab-btn-bug").innerText = "バグ報告" + (n ? "（" + n + "）" : "");
+    document.getElementById("bg-tbody").innerHTML = list.map(b => {
+        const id = escapeAttr(b.id);
+        return `<tr><td>${formatDateTime(b.createdAt)}</td><td>${escapeHtml(b.studentNumber)}<br>${escapeHtml(b.name || "")}</td><td>${escapeHtml(b.category || "")}</td>
+            <td style="white-space:pre-wrap;min-width:220px;">${escapeHtml(b.body)}</td>
+            <td style="font-size:11px;color:#aaa;">ver.${escapeHtml(b.appVersion)}<br>${escapeHtml(SCREEN_NAMES[b.screen] || b.screen || "")}<br>${b.pwa ? "PWA" : "ブラウザ"}<br><span title="${escapeAttr(b.ua)}">端末情報(カーソルで表示)</span></td>
+            <td><select id="bg-st-${id}">${Object.keys(BUG_ST).map(k => `<option value="${k}" ${b.status === k ? "selected" : ""}>${BUG_ST[k]}</option>`).join("")}</select>
+                <input type="text" id="bg-nt-${id}" value="${escapeAttr(b.adminNote || "")}" maxlength="500" placeholder="メモ" style="width:150px;">
+                <button class="btn small" onclick="saveBug('${id}')">保存</button></td></tr>`;
+    }).join("") || '<tr><td colspan="6" style="color:#999;">該当する報告はありません</td></tr>';
+}
+function saveBug(id) {
+    requestSheet({ action: "adminBugUpdate", id, status: document.getElementById("bg-st-" + id).value, adminNote: document.getElementById("bg-nt-" + id).value }).then(res => {
+        if (res && res.result === "success") loadBugs(); else alert("保存できませんでした");
+    }).catch(e => alert(giftErrText(e)));
+}
+
 /* ============ ユーティリティ ============ */
 function parseDate(v) {
     const d = new Date(v);
@@ -1765,6 +1903,7 @@ function escapeAttr(s) { return escapeHtml(s).replace(/`/g, "&#96;"); }
 window.onload = function () {
     buildMasterOptions();
     buildGiftChecks();
+    buildMsgChecks();
     initialLoad();
 };
 </script>
