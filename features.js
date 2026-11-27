@@ -214,6 +214,7 @@ changeScreen = function (id) {
   _cs.apply(this, arguments);
   try {
     if (id === "screen-home" || id === "screen-missions") renderHome();
+    if (id === "screen-home") homeSummary();
     if (id === "screen-gacha") gachaInfo();
     const isTab = TAB_IDS.includes(id), nav = $("tabbar");
     document.body.classList.toggle("has-tabs", isTab);
@@ -407,10 +408,47 @@ function updateBadges() {
 function homeSummary() {
   if (!currentStudent) return;
   const set = (id, t) => { const e = $(id); if (e) e.textContent = t; };
+  ensure();
+  const s = userLog.loginStreak || 1, today = mState().p.correct || 0;
   set("hm-name", currentStudent.name || ""); set("hm-points", userLog.points);
-  set("hm-tickets", userLog.tickets || 0); set("hm-streak", userLog.loginStreak);
-  set("hm-line", `✅ ${completedWordCount()}/${totalWordCount()} 語 ・ 🏆 今週 ${userLog.weeklyHighScore} 点`);
+  set("hm-tickets", userLog.tickets || 0); set("hm-streak", s);
+  const hr = new Date(Date.now() + 9 * 3600e3).getUTCHours();
+  set("hm-greet", (hr >= 5 && hr < 11 ? "おはよう" : hr >= 11 && hr < 18 ? "こんにちは" : "こんばんは") + "、" + (currentStudent.name || "") + "！");
+  set("hm-msg", today ? `今日は ${today} 問 正解！` : "今日はまだ学習していないよ。まずは10問！");
+  set("hm-sub", `🔥 ${s}日連続 ・ ` + (s >= 7 ? "得点ボーナス×1.1 発動中！" : s >= 3 ? `あと${7 - s}日で得点ボーナス×1.1` : `あと${3 - s}日で得点ボーナス×1.05`));
+  const done = completedWordCount(), tot = totalWordCount(), pct = tot ? Math.round(done / tot * 100) : 0;
+  set("hm-prog", `✅ 完了 ${done}/${tot} 語（${pct}%）`); set("hm-goal", `🎯 今日の目標 ${Math.min(today, 10)}/10問`);
+  const b1 = $("hm-bar"), b2 = $("hm-goalbar");
+  if (b1) b1.style.width = pct + "%"; if (b2) b2.style.width = Math.min(100, today * 10) + "%";
+  homeActions();
 }
+let HW = null;   // 苦手が一番多いステージ
+function homeActions() {
+  const c = $("hm-continue"), w = $("hm-weak"); if (!c || !w) return;
+  const esc = t => String(t == null ? "" : t).replace(/[&<>]/g, x => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[x]));
+  const lp = userLog.lastPlay, ok = !!(lp && courseData[lp.unit] && courseData[lp.unit][lp.grade]);
+  c.disabled = !ok;
+  c.innerHTML = "▶ 続きから<small>" + (ok ? esc(lp.unit) + "（" + esc(lp.grade) + "）" : "まだ記録がありません") + "</small>";
+  let best = null;
+  for (const u in courseData) for (const g in courseData[u]) {
+    const n = courseData[u][g].filter(x => { const st = userLog.wordStatuses[x.id]; return st && st.heat > 0; }).length;
+    if (n && (!best || n > best.n)) best = { u, g, n };
+  }
+  HW = best; w.disabled = !best;
+  w.innerHTML = "⚠️ 苦手を復習<small>" + (best ? esc(best.u) + "（" + best.n + "語）" : "苦手な単語なし 🎉") + "</small>";
+}
+window.fxHomeGo = function (kind) {
+  let t = null;
+  if (kind === "continue") { const lp = userLog.lastPlay; if (lp && courseData[lp.unit] && courseData[lp.unit][lp.grade]) t = { u: lp.unit, g: lp.grade }; }
+  else if (HW) t = HW;
+  if (!t) return;
+  selectedGrade = t.g; selectedUnit = t.u; readyBackScreen = "screen-home"; setupReadyScreen();
+};
+const _sq = startQuest;
+startQuest = function () {          // 「続きから」用に、最後に遊んだステージを覚える
+  try { userLog.lastPlay = { grade: selectedGrade, unit: selectedUnit, at: Date.now() }; } catch (e) {}
+  return _sq.apply(this, arguments);
+};
 const _uh = updateHomeStats;
 updateHomeStats = function () { _uh.apply(this, arguments); try { homeSummary(); } catch (e) {} };
 const _ua = updateAccountInfo;
@@ -450,19 +488,32 @@ function buildShell() {
   const css = `
 #tabbar{position:fixed;left:0;right:0;bottom:0;z-index:40;display:none;background:#0b1226;border-top:1px solid rgba(255,255,255,.12);padding-bottom:env(safe-area-inset-bottom)}
 #tabbar .in{display:flex;max-width:480px;margin:0 auto}
-#tabbar button{flex:1;position:relative;background:none;border:0;color:#8f9bb8;padding:7px 0 5px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:1px}
-#tabbar button.on{color:var(--secondary-color)}
-.tb-i{font-size:20px;line-height:1.1}.tb-l{font-size:10px}
-.tb-dot{position:absolute;top:2px;left:calc(50% + 6px);min-width:16px;height:16px;border-radius:8px;background:var(--danger-color);color:#fff;font-size:10px;line-height:16px;padding:0 4px;text-align:center}
-body.has-tabs{padding-top:10px;padding-bottom:calc(78px + env(safe-area-inset-bottom))}
-.tab-body{max-height:calc(100vh - 190px);max-height:calc(100dvh - 190px);overflow-y:auto;padding-right:2px}
+#tabbar button{flex:1;position:relative;background:none;border:0;color:#8f9bb8;padding:11px 0 9px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px}
+#tabbar button.on{color:var(--secondary-color);background:rgba(245,166,35,.12)}
+.tb-i{font-size:28px;line-height:1.1}.tb-l{font-size:12px;font-weight:bold}
+.tb-dot{position:absolute;top:5px;left:calc(50% + 12px);min-width:16px;height:16px;border-radius:8px;background:var(--danger-color);color:#fff;font-size:10px;line-height:16px;padding:0 4px;text-align:center}
+body.has-tabs{padding-top:10px;padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+.tab-body{max-height:calc(100vh - 215px);max-height:calc(100dvh - 215px);overflow-y:auto;padding-right:2px}
 #hm-top{display:flex;align-items:center;gap:6px;margin-bottom:10px}
 #hm-name{flex:1;min-width:0;font-weight:bold;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hm-chip{background:rgba(255,255,255,.1);border-radius:14px;padding:4px 9px;font-size:13px;white-space:nowrap}
 #hm-warn,#hm-class{display:none;border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:8px;cursor:pointer}
 #hm-warn{background:var(--danger-color)}#hm-class{background:#b3261e}
 #hm-mis{background:rgba(255,255,255,.08);border-radius:10px;padding:12px;margin:8px 0;font-size:14px;cursor:pointer}
-#hm-line{text-align:center;font-size:12px;color:#aaa;margin:6px 0}`;
+#hm-hero{display:flex;gap:10px;align-items:center;background:linear-gradient(135deg,#2a3f7a,#4a2a7a);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.hm-mascot{font-size:44px;line-height:1;animation:hmFloat 3s ease-in-out infinite}
+@keyframes hmFloat{50%{transform:translateY(-4px)}}
+.hm-hbody{flex:1;min-width:0}
+#hm-greet{font-weight:bold;font-size:17px}#hm-msg{font-size:13px;margin-top:2px}#hm-sub{font-size:12px;color:#ffd98a;margin-top:2px}
+.hm-barrow{font-size:11px;color:#cfd6ee;margin-top:7px}
+.hm-track{height:7px;background:rgba(255,255,255,.18);border-radius:4px;overflow:hidden;margin-top:3px}
+.hm-track>div{height:100%;border-radius:4px;transition:width .5s}
+#hm-bar{background:var(--success-color)}#hm-goalbar{background:var(--secondary-color)}
+#hm-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.hm-act{border:0;border-radius:12px;padding:12px 8px;color:#fff;font-size:15px;font-weight:bold;cursor:pointer;text-align:center;background:var(--primary-color);min-width:0}
+.hm-act small{display:block;font-weight:normal;font-size:11px;opacity:.85;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm-act.weak{background:#b36b00}.hm-act:disabled{opacity:.4;cursor:default}
+@media (max-height:700px){#hm-hero{padding:8px 10px;margin-bottom:6px}#hm-sub{display:none}.hm-mascot{font-size:34px}.hm-act{padding:8px 6px}#hm-mis{padding:8px 10px;margin:6px 0}}`;
   const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
 
   const app = $("app-container"), home = $("screen-home"), q = s => home.querySelector(s);
@@ -480,9 +531,13 @@ body.has-tabs{padding-top:10px;padding-bottom:calc(78px + env(safe-area-inset-bo
   home.innerHTML = `<div id="hm-top"><div id="hm-name"></div><div class="hm-chip">💎 <b id="hm-points">0</b></div><div class="hm-chip">🎫 <b id="hm-tickets">0</b></div><div class="hm-chip">🔥 <b id="hm-streak">1</b>日</div></div>
     <div id="hm-warn" onclick="changeScreen('screen-menu')">⚠ 進捗を同期できていません（タップして確認）</div>
     <div id="hm-class" onclick="changeScreen('screen-menu')"></div>
-    <div id="hm-mis" onclick="changeScreen('screen-missions')"></div><div id="hm-line"></div>`;
+    <div id="hm-hero"><div class="hm-mascot">🦉</div><div class="hm-hbody"><div id="hm-greet"></div><div id="hm-msg"></div><div id="hm-sub"></div>
+      <div class="hm-barrow"><span id="hm-goal"></span></div><div class="hm-track"><div id="hm-goalbar" style="width:0"></div></div>
+      <div class="hm-barrow"><span id="hm-prog"></span></div><div class="hm-track"><div id="hm-bar" style="width:0"></div></div></div></div>
+    <div id="hm-acts"><button type="button" class="hm-act" id="hm-continue" onclick="fxHomeGo('continue')"></button><button type="button" class="hm-act weak" id="hm-weak" onclick="fxHomeGo('weak')"></button></div>
+    <div id="hm-mis" onclick="changeScreen('screen-missions')"></div>`;
   home.insertBefore(pick, $("hm-mis"));
-  adv.style.cssText = "font-size:18px;padding:18px;margin-top:12px"; home.appendChild(adv);
+  adv.style.cssText = "font-size:16px;padding:14px;margin-top:8px"; home.appendChild(adv);
 
   ["screen-ranking", "screen-settings", "screen-collection", "screen-records", "screen-textbook"].forEach(id =>
     $(id).querySelectorAll(".btn").forEach(b => { if ((b.getAttribute("onclick") || "").includes("screen-home")) b.setAttribute("onclick", "changeScreen('screen-menu')"); }));
