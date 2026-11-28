@@ -551,11 +551,62 @@
 // ===== 英単語クエスト ver.05.05 =====
 // 単語データは教材ごとのファイル（data_sanseido.js / data_tokyo.js。build_data.py で生成）。
 // ログイン後、その生徒の教材ファイルだけを読み込んで courseData / courseOrder に入れる。
+// 「大阪府入試」(data_os.js) は教材ではなく冒険タブに常設するカード。カードをタップしたときに初めて読み込み、
+// 学年名「大阪府入試」として courseData / courseOrder に追加する（どの教材の生徒でも使える。管理画面での設定は不要）。
 var courseData = {};
 var courseOrder = {};
 const TEXTBOOK_IDS = ["sanseido", "tokyo", "mitsumura", "kairyudo"];
 const TEXTBOOK_LABELS = { sanseido: "三省堂", tokyo: "東京書籍", mitsumura: "光村図書", kairyudo: "開隆堂" };
 function textbookLabel(id) { return TEXTBOOK_LABELS[id] || TEXTBOOK_LABELS.sanseido; }
+
+/* ---- 大阪府入試（常設カード。data_os.js は初回タップ時に読み込む） ---- */
+const OS_GRADE = "大阪府入試";
+let osLoading = null;
+let osOpening = false;
+
+// window.TEXTBOOKS.os の単元を、いまの courseData / courseOrder に追加する（何度呼んでも同じ結果）
+function mergeOsData() {
+    const t = window.TEXTBOOKS && window.TEXTBOOKS.os;
+    if (!t) return;
+    const cd = t.courseData || {};
+    for (const u in cd) {
+        if (!cd[u] || !cd[u][OS_GRADE]) continue;
+        courseData[u] = Object.assign({}, courseData[u] || {});
+        courseData[u][OS_GRADE] = cd[u][OS_GRADE];
+    }
+    const order = (t.courseOrder && t.courseOrder[OS_GRADE]) || Object.keys(cd);
+    courseOrder[OS_GRADE] = order.filter(u => courseData[u] && courseData[u][OS_GRADE]);
+}
+
+function loadOsData() {
+    if (window.TEXTBOOKS && window.TEXTBOOKS.os) { mergeOsData(); return Promise.resolve(true); }
+    if (osLoading) return osLoading;
+    osLoading = new Promise(resolve => {
+        const el = document.createElement("script");
+        el.src = "data_os.js";
+        el.onload = () => { const ok = !!(window.TEXTBOOKS && window.TEXTBOOKS.os); if (ok) mergeOsData(); resolve(ok); };
+        el.onerror = () => { el.remove(); resolve(false); };
+        document.head.appendChild(el);
+    }).then(ok => { osLoading = null; return ok; });
+    return osLoading;
+}
+
+function osLoaded() { return !!(courseOrder[OS_GRADE] && courseOrder[OS_GRADE].length); }
+
+function openOsGrade() {
+    if (osOpening) return;
+    const go = () => { selectedGrade = OS_GRADE; buildUnitList(); changeScreen("screen-unit"); };
+    if (osLoaded()) { go(); return; }
+    const meta = document.getElementById("os-card-meta");
+    if (meta) { meta.style.color = ""; meta.innerText = "読み込み中…"; }
+    osOpening = true;
+    loadOsData().then(ok => {
+        osOpening = false;
+        if (ok && osLoaded()) { buildGradeTopList(); go(); return; }
+        const m = document.getElementById("os-card-meta");
+        if (m) { m.style.color = "var(--danger-color)"; m.innerText = "⚠ 読み込めませんでした。電波の良い場所でもう一度お試しください"; }
+    });
+}
 
 function loadTextbookData(tb) {
     if (!TEXTBOOK_IDS.includes(tb)) tb = "sanseido";
@@ -563,8 +614,9 @@ function loadTextbookData(tb) {
         const apply = () => {
             const t = window.TEXTBOOKS && window.TEXTBOOKS[tb];
             if (!t) return false;
-            courseData = t.courseData || {};
-            courseOrder = t.courseOrder || {};
+            courseData = Object.assign({}, t.courseData || {});    // 教材データ本体を書き換えないようコピーして使う
+            courseOrder = Object.assign({}, t.courseOrder || {});
+            mergeOsData();                                          // 大阪府入試を読み込み済みなら、教材を切り替えても追加し直す
             return true;
         };
         if (apply()) { resolve(true); return; }
@@ -924,14 +976,14 @@ function wordsOf(unit, grade) {
 
 function totalWordCount() {
     let n = 0;
-    for (const u in courseData) for (const g in courseData[u]) n += courseData[u][g].length;
+    for (const u in courseData) for (const g in courseData[u]) { if (g === OS_GRADE) continue; n += courseData[u][g].length; }   // 大阪府入試は教材の収録数に含めない
     return n;
 }
 
 // 完了単語数: 全ステージ・全学年のうち「ゴールド」になっている単語の数
 function completedWordCount() {
     let n = 0;
-    for (const u in courseData) for (const g in courseData[u]) n += courseData[u][g].filter(w => isGold(w.id)).length;
+    for (const u in courseData) for (const g in courseData[u]) { if (g === OS_GRADE) continue; n += courseData[u][g].filter(w => isGold(w.id)).length; }
     return n;
 }
 
@@ -1312,6 +1364,19 @@ function buildGradeTopList() {
         card.onclick = () => { selectedGrade = grade; buildUnitList(); changeScreen("screen-unit"); };
         list.appendChild(card);
     });
+
+    // 大阪府入試（常設）。データは初回タップ時に読み込むので、未読み込みの間は説明文を出す
+    let meta = "B問題・C問題 ／ 単語・熟語";
+    if (osLoaded()) {
+        const units = unitsOfGrade(OS_GRADE), ids = new Set();
+        units.forEach(u => wordsOf(u, OS_GRADE).forEach(w => ids.add(w.id)));   // B問題とC問題で重複する単語は1語として数える
+        meta = `${units.length} Unit ・ ${ids.size} 語`;
+    }
+    const osCard = document.createElement("div");
+    osCard.className = "unit-card";
+    osCard.innerHTML = `<div><div>${OS_GRADE}<span class="badge-tag" style="background:var(--secondary-color);color:#1a1a2e;">入試対策</span></div><div class="meta" id="os-card-meta">${meta}</div></div><div>▶</div>`;
+    osCard.onclick = openOsGrade;
+    list.appendChild(osCard);
 }
 
 function buildUnitList() {
@@ -2058,7 +2123,7 @@ function buildRecordsScreen() {
     const row = (label, n, extra = "") =>
         `<div style="display:flex; justify-content:space-between; padding:4px 0; ${extra}"><span>${label}</span><span style="font-weight:bold;">${n} 回</span></div>`;
     let byGrade = "";
-    GRADES.forEach(g => {
+    GRADES.concat(OS_GRADE).forEach(g => {
         const n = log.filter(e => e.grade === g).length;
         byGrade += `<div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px solid rgba(255,255,255,0.08);"><span>${g}</span><span>${n} 回</span></div>`;
     });
