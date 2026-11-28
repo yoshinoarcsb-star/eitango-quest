@@ -418,7 +418,7 @@
     <div id="screen-unit" class="screen">
         <h2 id="unit-screen-title">ステージ選択</h2>
         <div class="scroll-list" id="unit-list"></div>
-        <button class="btn" style="background:#555;" onclick="changeScreen('screen-gradeTop')">戻る</button>
+        <button class="btn" style="background:#555;" onclick="unitBack()">戻る</button>
     </div>
 
     <div id="screen-wordlist" class="screen">
@@ -563,6 +563,13 @@ function textbookLabel(id) { return TEXTBOOK_LABELS[id] || TEXTBOOK_LABELS.sanse
 const OS_GRADE = "大阪府入試";
 let osLoading = null;
 let osOpening = false;
+let osPath = [];   // 大阪府入試のステージ選択の階層。[] = 最上位 / ["B問題"] / ["B問題", "単語 頻出順"]
+
+// ステージ名「B問題 単語 頻出順 01（1〜50位）」を 問題区分 / 種類 / 残り に分ける
+function osParse(unit) {
+    const m = String(unit).match(/^(.+?問題) (単語 頻出順|熟語・構文) (.+)$/);
+    return m ? { l1: m[1], l2: m[2], rest: m[3] } : { l1: "その他", l2: "その他", rest: String(unit) };
+}
 
 // window.TEXTBOOKS.os の単元を、いまの courseData / courseOrder に追加する（何度呼んでも同じ結果）
 function mergeOsData() {
@@ -595,7 +602,7 @@ function osLoaded() { return !!(courseOrder[OS_GRADE] && courseOrder[OS_GRADE].l
 
 function openOsGrade() {
     if (osOpening) return;
-    const go = () => { selectedGrade = OS_GRADE; buildUnitList(); changeScreen("screen-unit"); };
+    const go = () => { selectedGrade = OS_GRADE; osPath = []; buildUnitList(); changeScreen("screen-unit"); };
     if (osLoaded()) { go(); return; }
     const meta = document.getElementById("os-card-meta");
     if (meta) { meta.style.color = ""; meta.innerText = "読み込み中…"; }
@@ -1380,6 +1387,7 @@ function buildGradeTopList() {
 }
 
 function buildUnitList() {
+    if (selectedGrade === OS_GRADE) { buildOsUnitList(); return; }
     document.getElementById("unit-screen-title").innerText = `ステージ選択（${selectedGrade}）`;
     const list = document.getElementById("unit-list");
     list.innerHTML = "";
@@ -1403,7 +1411,64 @@ function buildUnitList() {
     });
 }
 
+// 大阪府入試：問題区分（B/C）→ 種類（単語/熟語）→ ステージ の3段階で選ぶ
+function buildOsUnitList() {
+    const list = document.getElementById("unit-list");
+    list.innerHTML = "";
+    document.getElementById("unit-screen-title").innerText = `ステージ選択（${[OS_GRADE].concat(osPath).join(" › ")}）`;
+    const items = unitsOfGrade(OS_GRADE).map(u => ({ u, p: osParse(u) }))
+        .filter(x => (osPath.length < 1 || x.p.l1 === osPath[0]) && (osPath.length < 2 || x.p.l2 === osPath[1]));
+
+    if (osPath.length >= 2) {   // 最下層：ステージ一覧（通常のステージ選択と同じ）
+        items.forEach(({ u, p }) => {
+            const words = wordsOf(u, OS_GRADE), gold = getGoldCount(u, OS_GRADE), complete = gold === words.length;
+            const card = document.createElement("div");
+            card.className = "unit-card";
+            card.innerHTML = `
+                <div style="flex:1;">
+                    <div>${p.rest}${complete ? '<span class="badge-tag gold">コンプリート</span>' : ""}</div>
+                    <div class="meta">${words.length} 語 ・ ゴールド ${gold}/${words.length}</div>
+                    <div class="progress-track"><div class="progress-fill" style="width:${gold / words.length * 100}%;"></div></div>
+                </div>
+                <button type="button" class="wl-open">📖 一覧</button>
+                <div style="margin-left:10px;">▶</div>`;
+            card.querySelector(".wl-open").onclick = e => { e.stopPropagation(); openWordlist(u, "screen-unit"); };
+            card.onclick = () => { selectedUnit = u; readyBackScreen = "screen-unit"; setupReadyScreen(); };
+            list.appendChild(card);
+        });
+        return;
+    }
+
+    // 上位の層：グループ（B問題/C問題、または 単語/熟語）のカード。登場順のまま並べる
+    const key = osPath.length === 0 ? "l1" : "l2";
+    const groups = new Map();
+    items.forEach(x => { const k = x.p[key]; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x.u); });
+    groups.forEach((us, label) => {
+        const ids = new Set(); let gold = 0;
+        us.forEach(u => wordsOf(u, OS_GRADE).forEach(w => { if (!ids.has(w.id)) { ids.add(w.id); if (isGold(w.id)) gold++; } }));
+        const total = ids.size, complete = total > 0 && gold === total;
+        const card = document.createElement("div");
+        card.className = "unit-card";
+        card.innerHTML = `
+            <div style="flex:1;">
+                <div>${label}${complete ? '<span class="badge-tag gold">コンプリート</span>' : ""}</div>
+                <div class="meta">${us.length} ステージ ・ ${total} 語 ・ ゴールド ${gold}/${total}</div>
+                <div class="progress-track"><div class="progress-fill" style="width:${total ? gold / total * 100 : 0}%;"></div></div>
+            </div>
+            <div style="margin-left:10px;">▶</div>`;
+        card.onclick = () => { osPath = osPath.concat(label); buildOsUnitList(); };
+        list.appendChild(card);
+    });
+}
+
+// ステージ選択の「戻る」：大阪府入試は1階層ずつ戻り、最上位まで来たら学年選択へ
+function unitBack() {
+    if (selectedGrade === OS_GRADE && osPath.length > 0) { osPath = osPath.slice(0, -1); buildOsUnitList(); return; }
+    changeScreen("screen-gradeTop");
+}
+
 function setupReadyScreen() {
+    if (selectedGrade === OS_GRADE) { const p = osParse(selectedUnit); osPath = [p.l1, p.l2]; }   // ピックアップ・続きから等で直接来ても、戻ったとき同じ階層に着く
     const words = wordsOf(selectedUnit, selectedGrade);
     const gold = getGoldCount(selectedUnit, selectedGrade);
     document.getElementById("ready-info").innerText = `${selectedUnit} [${selectedGrade}]`;
