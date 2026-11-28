@@ -88,6 +88,16 @@
     .tag.active { background:rgba(46,204,113,0.25); color:#7ee2a8; }
     .tag.scheduled { background:rgba(241,196,15,0.25); color:#f1d36b; }
     .tag.expired { background:rgba(255,255,255,0.1); color:#999; }
+    .tag.common { background:rgba(233,69,96,0.22); color:#ff9aaa; }
+    .tag.cleanup { background:rgba(255,255,255,0.06); color:#888; margin-left:4px; }
+    .pk-item.nodata { background:rgba(233,69,96,0.14); border-left-color:var(--danger-color); }
+    .pk-item.common { border-left-color:var(--danger-color); }
+    .pk-over { color:var(--secondary-color); font-size:10.5px; margin-top:2px; }
+    .pk-alert { font-size:12.5px; line-height:1.7; padding:8px 10px; border-radius:6px; margin:0 0 8px; background:rgba(245,166,35,0.12); border-left:3px solid var(--secondary-color); }
+    .pk-alert.bad { background:rgba(233,69,96,0.12); border-left-color:var(--danger-color); }
+    .pk-pv-card { display:flex; align-items:center; gap:8px; padding:8px 10px; margin-bottom:6px; border-radius:8px; background:rgba(255,255,255,0.08); border-left:3px solid var(--secondary-color); font-size:13px; }
+    .pk-pv-card.hidden { opacity:.45; border-left-color:var(--danger-color); }
+    .pk-pv-card .m { display:block; font-size:11px; color:#bbb; }
     .heat-cell { text-align:center; }
 </style>
 </head>
@@ -529,9 +539,24 @@
                     <label class="f">教材
                         <select id="pk-textbook" onchange="onPickupTextbookChange()" style="width:140px;"></select>
                     </label>
+                    <button class="btn sub small" onclick="reloadPickups()">🔄 最新を取得</button>
+                    <span class="count-note" id="pk-loaded-at" style="margin:0;"></span>
                 </div>
+                <div id="pk-alert"></div>
                 <div class="count-note">各マスは「その校舎・その学年の生徒のホーム画面に表示される単元」です（緑＝表示中、黄＝予約中）。赤字の「設定なし」は、生徒がいるのにピックアップが無いマスです。「共通」付きは校舎または学年を空欄で登録したものです。</div>
                 <div class="table-wrap" style="max-height:none;"><table id="pk-matrix"></table></div>
+            </div>
+
+            <div class="panel">
+                <h2 style="font-size:15px;">👀 生徒の画面での見え方（確認用）</h2>
+                <div class="count-note">教材・校舎・学年を選ぶと、<b>今この条件の生徒のホーム／冒険タブに実際に出るカード</b>を表示します（期間内のもののみ。生徒アプリと同じ条件で判定）。「設定したつもりがないのに出ている」の確認に使えます。</div>
+                <div class="filter-row">
+                    <label class="f">教材<select id="pk-pv-tb" onchange="renderPickupView()" style="width:130px;"></select></label>
+                    <label class="f">校舎<select id="pk-pv-school" onchange="renderPickupView()" style="width:150px;"></select></label>
+                    <label class="f">学年<select id="pk-pv-grade" onchange="renderPickupView()" style="width:120px;"></select></label>
+                    <label class="f">生徒番号から入力<input type="text" id="pk-pv-num" placeholder="生徒番号" oninput="pickupViewFromStudent()" style="width:120px;"></label>
+                </div>
+                <div id="pk-pv-out"></div>
             </div>
 
             <div class="panel">
@@ -569,6 +594,9 @@
                     </label>
                     <label class="f">校舎
                         <select id="pk-list-school" onchange="renderPickupList()"></select>
+                    </label>
+                    <label class="f">教材
+                        <select id="pk-list-textbook" onchange="renderPickupList()"></select>
                     </label>
                 </div>
                 <div class="count-note" id="pk-count"></div>
@@ -622,6 +650,7 @@ SCHOOLS.forEach((name, i) => { SCHOOL_CODES[name] = String(i + 1); });
 let allStudents = [];
 let allSessions = [];
 let allPickups = [];
+let pkLoadedAt = 0;             // ピックアップを最後にサーバーから取得した時刻
 let currentTab = "students";
 let editingStudentNumber = null;
 let studentProgressCache = {};  // 生徒番号 -> 「ゴールド数 / 総単語数」の表示文字列（「表示」を押した生徒だけ取得）
@@ -696,6 +725,10 @@ function buildMasterOptions() {
     document.getElementById("pk-list-school").innerHTML = '<option value="">すべての校舎</option><option value="__common__">全校舎共通のみ</option>' +
         SCHOOLS.map(sc => `<option value="${escapeAttr(sc)}">${escapeHtml(sc)}</option>`).join("");
     document.getElementById("pk-textbook").innerHTML = textbookOptionsHtml("sanseido");
+    document.getElementById("pk-list-textbook").innerHTML = '<option value="">すべての教材</option>' + textbookOptionsHtml("");
+    document.getElementById("pk-pv-tb").innerHTML = textbookOptionsHtml("sanseido");
+    fillSelect("pk-pv-school", SCHOOLS, "（未設定）");
+    fillSelect("pk-pv-grade", GRADE_OPTIONS, "（未設定）");
     fillSelect("pk-course-grade", courseGradeList(), null);
     buildPickupUnitOptions();
 }
@@ -800,7 +833,7 @@ function loadTabData(name) {
     setStatus("読み込み中…");
     Promise.all(needed.map(a => fetchAction(a).then(res => {
         if (a === "sessions") allSessions = res.sessions || [];
-        if (a === "pickups") allPickups = res.pickups || [];
+        if (a === "pickups") { allPickups = res.pickups || []; pkLoadedAt = Date.now(); }
         loaded[a] = true;
     }))).then(() => {
         setStatus("最終更新: " + new Date().toLocaleString("ja-JP"));
@@ -1502,6 +1535,10 @@ function getPickupCombos() {
     pick("school").forEach(sc => pick("grade").forEach(gr => combos.push({ school: sc, grade: gr })));
     return combos;
 }
+function pickupTargetCount(tb, combos) {   // 登録条件に当てはまる生徒数
+    return allStudents.filter(s => tbOf(s) === tb &&
+        combos.some(c => (!c.school || (s.school || "") === c.school) && (!c.grade || (s.grade || "") === c.grade))).length;
+}
 function updatePickupPreview() {
     const el = document.getElementById("pk-preview");
     if (!el) return;
@@ -1509,15 +1546,98 @@ function updatePickupPreview() {
     document.getElementById("pk-form-tb").innerText = tbLabel(tb);
     const combos = getPickupCombos();
     if (combos.length === 0) { el.innerText = "校舎と学年を選んでください"; return; }
-    const n = allStudents.filter(s => tbOf(s) === tb &&
-        combos.some(c => (!c.school || (s.school || "") === c.school) && (!c.grade || (s.grade || "") === c.grade))).length;
+    const n = pickupTargetCount(tb, combos);
     el.innerText = "登録される設定: " + combos.length + " 件 ／ 対象生徒（" + tbLabel(tb) + "）: " + n + " 名";
 }
 
 function renderPickups() {
     updatePickupPreview();
+    renderPickupAlert();
     renderPickupMatrix();
+    renderPickupView();
     renderPickupList();
+}
+
+/* 単元が教材データ（data_*.js）に存在するか。無いと生徒アプリでは表示されない（生徒側と同じ判定） */
+function pickupHasData(p) {
+    if (!hasCourseData()) return true;   // 教材データ未読込のときは判定できないので問題なし扱い
+    const cd = cdOf(p.textbook || "sanseido");
+    return !!(cd[p.unit] && cd[p.unit][p.courseGrade]);
+}
+function pickupExpiredDays(p) {          // 終了してから何日たったか（終了日なし／未終了は -1）
+    if (!p.endDate || pickupStatus(p) !== "expired") return -1;
+    return Math.round((Date.parse(jstTodayStr() + "T00:00:00Z") - Date.parse(p.endDate + "T00:00:00Z")) / 86400000);
+}
+
+/* ---- 注意喚起：他の教材の設定・全体共通の設定・取得時刻 ---- */
+function renderPickupAlert() {
+    const tb = pickupTextbook();
+    const at = document.getElementById("pk-loaded-at");
+    if (at) at.innerText = pkLoadedAt ? "取得: " + new Date(pkLoadedAt).toLocaleString("ja-JP") : "";
+    const live = allPickups.filter(p => pickupStatus(p) !== "expired");
+    let html = "";
+    // ① 選択中以外の教材に、表示中・予約中の設定がある（下の表には出ないので見落としやすい）
+    const others = TEXTBOOK_LIST.filter(t => t.id !== tb).map(t => {
+        const l = live.filter(p => (p.textbook || "sanseido") === t.id);
+        const a = l.filter(p => pickupStatus(p) === "active").length;
+        return { t, n: l.length, a };
+    }).filter(x => x.n > 0);
+    if (others.length) {
+        html += `<div class="pk-alert">⚠ <b>他の教材にも設定があります</b>（下の表は選択中の教材のみ）：` +
+            others.map(x => `<a href="#" onclick="switchPickupTextbook('${x.t.id}');return false;" style="color:var(--secondary-color);">${escapeHtml(x.t.label)} ${x.n}件（表示中${x.a}）</a>`).join(" ／ ") + `</div>`;
+    }
+    // ② 校舎・学年が空欄（共通）の設定が、いま表示中
+    const common = live.filter(p => pickupStatus(p) === "active" && (!p.school || !p.grade));
+    if (common.length) {
+        html += `<div class="pk-alert bad">📣 <b>共通設定（校舎または学年が空欄）が表示中です：${common.length}件</b>。該当する校舎・学年の生徒全員に出ます。<br>` +
+            common.map(p => `・【${escapeHtml(tbLabel(p.textbook || "sanseido"))}】${escapeHtml(p.school || "全校舎")} / ${escapeHtml(p.grade || "全学年")} ： ${escapeHtml(p.unit)}（${escapeHtml(pickupPeriodShort(p))}）`).join("<br>") + `</div>`;
+    }
+    // ③ 単語データに無い単元（生徒には出ない）
+    const nodata = live.filter(p => !pickupHasData(p));
+    if (nodata.length) {
+        html += `<div class="pk-alert bad">❗ 教材データに存在しない単元の設定が <b>${nodata.length}件</b> あります（生徒には表示されません）：` +
+            nodata.map(p => escapeHtml(p.unit + "（" + (p.courseGrade || "") + "）")).join("、") + `</div>`;
+    }
+    document.getElementById("pk-alert").innerHTML = html;
+}
+function switchPickupTextbook(id) {
+    document.getElementById("pk-textbook").value = id;
+    onPickupTextbookChange();
+}
+
+/* ---- 生徒の画面での見え方（生徒アプリ index.html / features.js と同じ判定） ---- */
+function pickupViewFromStudent() {
+    const n = (document.getElementById("pk-pv-num").value || "").trim();
+    const st = n ? allStudents.find(s => String(s.number) === n) : null;
+    if (st) {
+        document.getElementById("pk-pv-tb").value = tbOf(st);
+        document.getElementById("pk-pv-school").value = st.school || "";
+        document.getElementById("pk-pv-grade").value = st.grade || "";
+    }
+    renderPickupView(n && !st ? "該当する生徒番号が見つかりません" : "");
+}
+function renderPickupView(note) {
+    const out = document.getElementById("pk-pv-out");
+    if (!out) return;
+    const tb = document.getElementById("pk-pv-tb").value || "sanseido";
+    const sc = document.getElementById("pk-pv-school").value;
+    const gr = document.getElementById("pk-pv-grade").value;
+    const items = allPickups.filter(p => (p.textbook || "sanseido") === tb && pickupStatus(p) === "active" && pickupAppliesTo(p, sc, gr));
+    const shown = items.filter(pickupHasData);
+    const n = allStudents.filter(s => tbOf(s) === tb && (s.school || "") === sc && (s.grade || "") === gr).length;
+    let html = `<div class="count-note">${escapeHtml(tbLabel(tb))} ／ ${escapeHtml(sc || "校舎未設定")} ／ ${escapeHtml(gr || "学年未設定")}（該当生徒 ${n}名）${note ? " ・ <span style='color:var(--danger-color);'>" + escapeHtml(note) + "</span>" : ""}</div>`;
+    if (!items.length) {
+        html += `<div class="pk-alert" style="background:rgba(255,255,255,0.05);border-left-color:#666;">この条件の生徒には、ピックアップは<b>表示されません</b>（期間内の設定なし）。</div>`;
+    } else {
+        html += items.map(p => {
+            const ok = pickupHasData(p);
+            const inh = (!p.school && !p.grade) ? "全体共通" : !p.school ? "全校舎共通" : !p.grade ? "全学年共通" : "";
+            return `<div class="pk-pv-card${ok ? "" : " hidden"}"><div style="flex:1;"><b>${escapeHtml(p.unit)}</b> <span class="tag active">おすすめ</span>
+                <span class="m">${escapeHtml(p.courseGrade || "")} ・ ${escapeHtml(pickupPeriodShort(p))}${inh ? " ・" + inh : ""}${ok ? "" : " ・ ❗教材データに無いため表示されません"}</span></div></div>`;
+        }).join("");
+        if (shown.length > 2) html += `<div class="pk-over">※ ホーム画面は先頭2件まで表示し、残りは「ほか ${shown.length - 2} 件を見る」で開きます（冒険タブには全件表示）。</div>`;
+    }
+    out.innerHTML = html;
 }
 
 function renderPickupMatrix() {
@@ -1534,8 +1654,11 @@ function renderPickupMatrix() {
             let cell = items.map(p => {
                 const st = pickupStatus(p);
                 const inh = (!p.school && !p.grade) ? "全体共通" : !p.school ? "全校舎共通" : !p.grade ? "全学年共通" : "";
-                return `<div class="pk-item ${st}"><b>${escapeHtml(p.unit)}</b><span class="m">${escapeHtml(p.courseGrade || "")} ・ ${st === "scheduled" ? "予約 " : ""}${escapeHtml(pickupPeriodShort(p))}${inh ? " ・" + inh : ""}</span></div>`;
+                const cls = st + (inh ? " common" : "") + (pickupHasData(p) ? "" : " nodata");
+                return `<div class="pk-item ${cls}"><b>${escapeHtml(p.unit)}</b><span class="m">${escapeHtml(p.courseGrade || "")} ・ ${st === "scheduled" ? "予約 " : ""}${escapeHtml(pickupPeriodShort(p))}${inh ? " ・" + inh : ""}${pickupHasData(p) ? "" : " ・❗教材データに無し"}</span></div>`;
             }).join("");
+            const activeN = items.filter(p => pickupStatus(p) === "active" && pickupHasData(p)).length;
+            if (activeN > 2) cell += `<div class="pk-over">⚠ ホームは先頭2件のみ表示</div>`;
             if (!items.length) cell = n > 0 ? '<span class="pk-none">設定なし</span>' : '<span style="color:#555;">—</span>';
             html += `<td class="pk-cell">${cell}<div class="pk-n">👥 ${n}名</div></td>`;
         });
@@ -1547,9 +1670,11 @@ function renderPickupMatrix() {
 function renderPickupList() {
     const stFilter = document.getElementById("pk-list-status").value;
     const scFilter = document.getElementById("pk-list-school").value;
+    const tbFilter = document.getElementById("pk-list-textbook").value;
     const order = { active: 0, scheduled: 1, expired: 2 };
     const list = allPickups.filter(p => {
         const st = pickupStatus(p);
+        if (tbFilter && (p.textbook || "sanseido") !== tbFilter) return false;
         if (stFilter === "current" && st === "expired") return false;
         if (stFilter === "expired" && st !== "expired") return false;
         if (scFilter === "__common__") return !p.school;
@@ -1563,10 +1688,10 @@ function renderPickupList() {
         const st = pickupStatus(p);
         const id = escapeAttr(p.id);
         return `<tr>
-            <td><span class="tag ${st}">${PK_STATUS_LABEL[st]}</span></td>
+            <td><span class="tag ${st}">${PK_STATUS_LABEL[st]}</span>${pickupExpiredDays(p) >= 30 ? '<span class="tag cleanup" title="終了から30日以上たっています。不要なら削除してください">削除候補</span>' : ""}</td>
             <td>${escapeHtml(tbLabel(p.textbook || "sanseido"))}</td>
-            <td>${escapeHtml(p.school || "全校舎")}</td>
-            <td>${escapeHtml(p.grade || "全学年")}</td>
+            <td>${p.school ? escapeHtml(p.school) : '<span class="tag common">全校舎</span>'}</td>
+            <td>${p.grade ? escapeHtml(p.grade) : '<span class="tag common">全学年</span>'}</td>
             <td>${escapeHtml(p.courseGrade)}</td>
             <td>${escapeHtml(p.unit)}</td>
             <td>${escapeHtml(p.startDate || "—")}</td>
@@ -1597,6 +1722,12 @@ function addPickupSubmit() {
     if (!unit) return fail("Unit を選択してください");
     if (startDate && endDate && startDate > endDate) return fail("終了日は開始日以降にしてください");
     if (endDate && endDate < jstTodayStr() && !confirm("終了日が過去の日付です。登録してもすぐ終了扱いになります。よろしいですか？")) return;
+    const commonCombos = combos.filter(c => !c.school || !c.grade);
+    if (commonCombos.length) {   // 校舎または学年が空欄＝共通。意図しない全体表示を防ぐため確認する
+        const n = pickupTargetCount(pickupTextbook(), combos);
+        if (!confirm("【確認】校舎または学年を「すべて（共通）」にした設定を " + commonCombos.length + " 件含みます。\n" +
+            "対象の生徒（" + tbLabel(pickupTextbook()) + "）：" + n + " 名にホーム画面で表示されます。\n\nこのまま登録しますか？")) return;
+    }
     msg.innerText = "登録中…";
     requestSheet({ action: "addPickups", textbook: pickupTextbook(), targets: combos, courseGrade, unit, startDate, endDate }, 30000).then(res => {
         if (res && res.result === "success") {
@@ -1650,7 +1781,7 @@ function deletePickupConfirm(id) {
 }
 
 function reloadPickups() {
-    fetchAction("pickups").then(r => { allPickups = r.pickups || []; renderPickups(); })
+    return fetchAction("pickups").then(r => { allPickups = r.pickups || []; pkLoadedAt = Date.now(); renderPickups(); })
         .catch(() => { /* 次の更新時に再取得 */ });
 }
 

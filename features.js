@@ -1,4 +1,4 @@
-// features.js ver.06.04 : 冒険タブに期間限定ダンジョン（専用ランキング・限定ミッション） / 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
+// features.js ver.06.05 : ピックアップ単元を期間(開始日・終了日)で再チェック / 72時間を超える古い取得結果は表示しない / 前面復帰・ホーム遷移で再取得 / 冒険タブに期間限定ダンジョン（専用ランキング・限定ミッション） / 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
 //
 // 【運用ルール（ver.06.00〜）】 index.html は今後編集しない。画面の変更・機能追加はすべてこのファイルに書く。
 //   ・バージョンを変えるときは、下の APP_VERSION だけを書き換える（画面表示・タイトル・Service Workerのキャッシュ名に反映される）
@@ -8,7 +8,7 @@
 (function () {
 "use strict";
 const $ = id => document.getElementById(id);
-const APP_VERSION = "06.04";   // ★ 公開のたびに、ここだけを変更する
+const APP_VERSION = "06.05";   // ★ 公開のたびに、ここだけを変更する
 const RW = [55, 30, 12, 3], RN = ["N", "R", "SR", "SSR"];
 const RCOL = { N: "#4a90e2", R: "#c0c8d4", SR: "#f5c542", SSR: "#ff5fd2" };
 const RNG = { // [最小, 最大, 刻み]
@@ -234,7 +234,7 @@ changeScreen = function (id) {
   _cs.apply(this, arguments);
   try {
     if (id === "screen-home" || id === "screen-missions") renderHome();
-    if (id === "screen-home") homeSummary();
+    if (id === "screen-home") { homeSummary(); pkRefresh(false); }
     if (id === "screen-gacha") gachaInfo();
     if (id === "screen-gradeTop") renderGradePickups();
     const isTab = TAB_IDS.includes(id), nav = $("tabbar");
@@ -629,9 +629,48 @@ classCheck = async function () {
     updateBadges();
   } catch (e) {}
 };
+/* ===== ピックアップ単元の鮮度管理（ver.06.05） =====
+   ・期間（startDate/endDate・JST）を生徒アプリ側でも必ず判定する（サーバーが期間外を返しても出さない）
+   ・取得結果は取得時刻つきで保存し、72時間を超えて古い場合（通信できず更新できないとき）は「出さない」
+   ・ホームに戻ったとき／アプリが前面に戻ったとき、前回取得から5分以上たっていれば取り直す */
+const PK_AT_KEY = "eq_pickups_cache_at";
+const PK_TTL = 72 * 3600 * 1000, PK_REFRESH = 5 * 60 * 1000, PK_RETRY = 60 * 1000;
+let pkFetchedAt = 0, pkTryAt = 0, pkBusy = null, pkDay = "";
+function pkAt() { let a = 0; try { a = Number(localStorage.getItem(PK_AT_KEY)) || 0; } catch (e) {} return Math.max(a, pkFetchedAt); }
+function pkStale() {       // 取得時刻が無い／72時間より古い → 空にして「出さない」側へ
+  const at = pkAt();
+  if (!at || Date.now() - at > PK_TTL) PICKUPS = [];
+}
+function pkActive(p) {     // 期間内か（開始日・終了日とも当日を含む。空欄は制限なし）
+  const t = todayJstDateString(), s = String(p.startDate || "").slice(0, 10), e = String(p.endDate || "").slice(0, 10);
+  if (s && s > t) return false;
+  if (e && e < t) return false;
+  return true;
+}
+function pkClear() { try { localStorage.removeItem(PICKUP_CACHE_KEY); localStorage.removeItem(PK_AT_KEY); } catch (e) {} PICKUPS = []; pkFetchedAt = 0; }
+
+loadPickupsFromSheet = function () {     // index.html 版を置き換え（成功/失敗を区別して取得時刻を残す）
+  if (pkBusy) return pkBusy;
+  pkTryAt = Date.now();
+  pkBusy = requestSheetRetry({ action: "pickups" }, { timeoutMs: 8000, retries: 2, backoffMs: 2000 }).then(res => {
+    if (res && res.result === "success" && Array.isArray(res.pickups)) {
+      PICKUPS = res.pickups; pkFetchedAt = Date.now();
+      try { localStorage.setItem(PICKUP_CACHE_KEY, JSON.stringify(PICKUPS)); localStorage.setItem(PK_AT_KEY, String(pkFetchedAt)); } catch (e) {}
+      return true;
+    }
+    return false;
+  }).catch(() => false).then(ok => { pkBusy = null; if (!ok) pkStale(); return ok; });
+  return pkBusy;
+};
+const _lpc = loadPickupsFromCache;
+loadPickupsFromCache = function () { _lpc.apply(this, arguments); pkStale(); };   // 端末のキャッシュも72時間を超えていたら使わない
+
 const _bp = buildPickupList;
 buildPickupList = function () {      // ホームには最大2件だけ表示し、残りは「ほか N件」で開く
-  _bp.apply(this, arguments);
+  const all = PICKUPS;
+  try { PICKUPS = (all || []).filter(pkActive); _bp.apply(this, arguments); }   // 元の関数には期間内のものだけを渡す
+  finally { PICKUPS = all; }
+  pkDay = todayJstDateString();
   try {
     const list = $("pickup-list"), items = Array.from(list.children);
     if (items.length > 2) {
@@ -644,6 +683,18 @@ buildPickupList = function () {      // ホームには最大2件だけ表示し
   } catch (e) {}
   try { renderGradePickups(); } catch (e) {}
 };
+function pkRefresh(force) {          // 前回取得から時間がたっていたら取り直して描画し直す
+  if (!currentStudent || pkBusy) return;
+  const now = Date.now();
+  if (!force && (now - pkAt() < PK_REFRESH || now - pkTryAt < PK_RETRY)) return;
+  loadPickupsFromSheet().then(() => { if (currentStudent) buildPickupList(); });
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !currentStudent) return;
+  if (pkDay && pkDay !== todayJstDateString()) buildPickupList();     // 日付をまたいでいたら期間を判定し直す
+  pkRefresh(false);
+});
+setInterval(() => { if (currentStudent && !document.hidden && pkDay && pkDay !== todayJstDateString()) { buildPickupList(); pkRefresh(true); } }, 60000);
 
 /* ===== 冒険タブ（学年選択）にもピックアップ単元を表示 ===== */
 function renderGradePickups() {
@@ -657,7 +708,8 @@ function renderGradePickups() {
   const list = $("fx-gp-list"); list.innerHTML = "";
   const esc = t => String(t == null ? "" : t).replace(/[&<>"]/g, x => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[x]));
   const school = currentStudent.school || "", grade = currentStudent.grade || "", tb = currentStudent.textbook || "sanseido";
-  const items = (PICKUPS || []).filter(p => {      // ホームと同じ絞り込み
+  const items = (PICKUPS || []).filter(p => {      // ホームと同じ絞り込み（期間チェックつき）
+    if (!pkActive(p)) return false;
     if (p.school && p.school !== school) return false;
     if (p.grade && p.grade !== grade) return false;
     if ((p.textbook || "sanseido") !== tb) return false;
@@ -812,7 +864,7 @@ function autoLogin() {
 }
 window.fxLogout = function () {
   if (!confirm("ログアウトしますか？\nこの端末に保存したログイン情報も削除されます。")) return;
-  remClear();
+  remClear(); pkClear();
   try { if (stateSyncOk) pushStateToSheet(); flushPendingSessions(); } catch (e) {}   // 直前の進捗を送ってから戻る
   setTimeout(() => location.reload(), 800);
 };
