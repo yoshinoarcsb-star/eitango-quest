@@ -343,6 +343,7 @@
                 <button class="btn" onclick="clsJoin()">参加する</button><div id="cls-join-msg" style="font-size:14px"></div></div>
         </div>
         <button class="btn btn-sub" onclick="openSettingsScreen()">⚙ 設定</button>
+        <button class="btn btn-sub" id="btn-admin-link" style="display:none;" onclick="openAdminPage()">🛠 管理画面へ</button>
     </div>
 
         <div id="screen-live" class="screen">
@@ -562,6 +563,19 @@ var courseOrder = {};
 const TEXTBOOK_IDS = ["sanseido", "tokyo", "mitsumura", "kairyudo"];
 const TEXTBOOK_LABELS = { sanseido: "三省堂", tokyo: "東京書籍", mitsumura: "光村図書", kairyudo: "開隆堂" };
 function textbookLabel(id) { return TEXTBOOK_LABELS[id] || TEXTBOOK_LABELS.sanseido; }
+
+/* ---- 管理画面へのボタン（生徒番号 ADMIN_BUTTON_NUMBER のアカウントにだけ表示） ----
+   表示の切り替えは見た目だけの制御。管理画面そのものは、開いたときの合言葉（ADMIN_SECRET）で守られている */
+const ADMIN_BUTTON_NUMBER = "999";
+const ADMIN_URL = "admin_v5.html";   // 管理画面の置き場所。別の場所に置いている場合はここをその URL に変える
+function updateAdminButton() {
+    const b = document.getElementById("btn-admin-link");
+    if (b) b.style.display = (currentStudent && String(currentStudent.number) === ADMIN_BUTTON_NUMBER) ? "" : "none";
+}
+function openAdminPage() {
+    if (!currentStudent || String(currentStudent.number) !== ADMIN_BUTTON_NUMBER) return;
+    window.open(ADMIN_URL, "_blank", "noopener");
+}
 
 /* ---- 大阪府入試（常設カード。data_os.js は初回タップ時に読み込む） ---- */
 const OS_GRADE = "大阪府入試";
@@ -856,6 +870,7 @@ function proceedLogin(student, token) {
     currentStudent = student;
     sessionToken = token;
     SAVE_KEY = "eq_user_log_" + student.number;
+    updateAdminButton();
     rankData = null; // 前のアカウントのランキング表示を持ち越さない
     pendingInit();
     loadLog(); // 端末内キャッシュをひとまず読み込む（通信できない時の保険）
