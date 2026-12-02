@@ -1,4 +1,4 @@
-// features.js ver.06.06 : 冒険タブに「大阪府入試」カードを常設（data_os.js はタップ時に読み込み） / ピックアップ単元を期間(開始日・終了日)で再チェック / 72時間を超える古い取得結果は表示しない / 前面復帰・ホーム遷移で再取得 / 冒険タブに期間限定ダンジョン（専用ランキング・限定ミッション） / 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
+// features.js ver.06.07 : メニューに「ホーム画面に追加」（PWAインストール）ボタンを追加 / 冒険タブに「大阪府入試」カードを常設（data_os.js はタップ時に読み込み） / ピックアップ単元を期間(開始日・終了日)で再チェック / 72時間を超える古い取得結果は表示しない / 前面復帰・ホーム遷移で再取得 / 冒険タブに期間限定ダンジョン（専用ランキング・限定ミッション） / 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
 //
 // 【運用ルール（ver.06.00〜）】 index.html は今後編集しない。画面の変更・機能追加はすべてこのファイルに書く。
 //   ・バージョンを変えるときは、下の APP_VERSION だけを書き換える（画面表示・タイトル・Service Workerのキャッシュ名に反映される）
@@ -8,7 +8,7 @@
 (function () {
 "use strict";
 const $ = id => document.getElementById(id);
-const APP_VERSION = "06.06";   // ★ 公開のたびに、ここだけを変更する
+const APP_VERSION = "06.07";   // ★ 公開のたびに、ここだけを変更する
 const RW = [55, 30, 12, 3], RN = ["N", "R", "SR", "SSR"];
 const RCOL = { N: "#4a90e2", R: "#c0c8d4", SR: "#f5c542", SSR: "#ff5fd2" };
 const RNG = { // [最小, 最大, 刻み]
@@ -779,6 +779,7 @@ body.has-tabs{padding-top:10px;padding-bottom:calc(104px + env(safe-area-inset-b
   mk("screen-menu", '<h2>☰ メニュー</h2><div class="tab-body" id="menu-body"></div>');
   const mb = $("menu-body");
   [rankB, recB, colB, setB, stats, acct].forEach(e => e && mb.appendChild(e));
+  mb.insertAdjacentHTML("beforeend", '<div id="fx-install-box" style="display:none"><button type="button" class="btn" style="margin-top:14px" onclick="fxInstall()">📲 ホーム画面に追加</button><div style="text-align:center;font-size:11px;color:#999;margin-top:2px">アプリとして起動できるようになります（無料）</div></div>');
   mb.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-sub" style="margin-top:14px" onclick="fxBugOpen()">🐛 バグ報告</button>');
   mb.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-sub" style="margin-top:14px;color:#ff9a9a" onclick="fxLogout()">🚪 ログアウト</button><div style="text-align:center;font-size:11px;color:#999;margin-top:2px">この端末に保存したログイン情報も削除されます</div>');
   mb.insertAdjacentHTML("beforeend", '<div style="text-align:center;font-size:11px;color:#666;margin:8px 0">英単語クエスト ver.' + APP_VERSION + '</div>');
@@ -825,6 +826,54 @@ buildShell();
    通信エラーのときは保存を残し、サーバーが「認証NG」と返したときだけ消す。ログアウトで必ず消える。 */
 const REM_KEY = "eq_remember";
 const isPwa = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+
+/* ================= ホーム画面に追加（PWAインストール）：メニューのボタン =================
+   ・Android(Chrome等)：beforeinstallprompt を保持し、ボタンで標準のインストール確認を出す
+   ・iPhone/iPad：自動インストールはできないので、手順を案内（Safariの共有ボタン →「ホーム画面に追加」）
+   ・すでにPWAとして起動中なら、ボタン自体を表示しない */
+const INST = { ev: null };
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); INST.ev = e; fxInstallInit(); });
+window.addEventListener("appinstalled", () => {
+  INST.ev = null; fxInstallInit();
+  const m = $("fx-inst-modal"); if (m) m.remove();
+  fxModal("fx-inst-modal", '<h2 style="margin:0 0 6px">✅ 追加できました</h2><div style="font-size:14px;line-height:1.7">ホーム画面（アプリ一覧）に「英単語クエスト」が追加されました。次からはそのアイコンから開いてね。</div>');
+});
+function fxInstallInit() {
+  const b = $("fx-install-box"); if (b) b.style.display = isPwa() ? "none" : "block";
+}
+function instEnv() {
+  const ua = navigator.userAgent || "";
+  const ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const inApp = /Line\/|FBAN|FBAV|Instagram|Twitter|MicroMessenger/i.test(ua);   // アプリ内ブラウザ
+  return { ios: ios, android: /Android/i.test(ua), inApp: inApp, safari: ios && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua) };
+}
+window.fxInstall = async function () {
+  if (isPwa()) { fxInstallInit(); return; }
+  if (INST.ev) {                                   // Android / PC Chrome・Edge：標準のインストール画面
+    const ev = INST.ev; INST.ev = null;
+    try { ev.prompt(); await ev.userChoice; } catch (e) {}
+    return;
+  }
+  const env = instEnv();
+  let body;
+  if (env.inApp) {
+    body = '<div style="font-size:14px;line-height:1.7">このアプリ内ブラウザでは追加できません。<br>右上や下のメニューから <b>「ブラウザで開く」</b>（Safari / Chrome）を選んでから、もう一度お試しください。</div>';
+  } else if (env.ios) {
+    body = '<div style="font-size:14px;line-height:1.8">' + (env.safari ? "" : '<div style="color:#ffd98a;font-size:12px;margin-bottom:6px">※ うまく出ないときは <b>Safari</b> で開いてね</div>') +
+      '<ol style="margin:0;padding-left:20px"><li>画面下（iPadは上）の <b>共有ボタン</b>（□に↑のマーク）をタップ</li>' +
+      '<li>メニューを下にスクロールして <b>「ホーム画面に追加」</b> をタップ</li>' +
+      '<li>右上の <b>「追加」</b> をタップ</li></ol></div>';
+  } else if (env.android) {
+    body = '<div style="font-size:14px;line-height:1.8"><ol style="margin:0;padding-left:20px"><li>ブラウザ右上の <b>︙（メニュー）</b> をタップ</li>' +
+      '<li><b>「ホーム画面に追加」</b>（または「アプリをインストール」）をタップ</li><li>確認画面で <b>「追加」／「インストール」</b></li></ol>' +
+      '<div style="font-size:12px;color:#bbb;margin-top:6px">※ Chrome で開いていない場合は、Chrome で開き直してね</div></div>';
+  } else {
+    body = '<div style="font-size:14px;line-height:1.8">ブラウザのアドレスバー右側の <b>インストールアイコン</b>、またはメニューの <b>「アプリをインストール」</b> から追加できます。</div>';
+  }
+  fxModal("fx-inst-modal", '<h2 style="margin:0 0 8px">📲 ホーム画面に追加</h2>' + body);
+};
+fxInstallInit();
+try { if (window.matchMedia) window.matchMedia("(display-mode: standalone)").addEventListener("change", fxInstallInit); } catch (e) {}
 function remLoad() { try { const r = JSON.parse(localStorage.getItem(REM_KEY) || "null"); return r && r.n && r.p ? r : null; } catch (e) { return null; } }
 function remSave(n, p) { try { localStorage.setItem(REM_KEY, JSON.stringify({ n: n, p: p, at: Date.now() })); } catch (e) {} }
 function remClear() { try { localStorage.removeItem(REM_KEY); } catch (e) {} }
