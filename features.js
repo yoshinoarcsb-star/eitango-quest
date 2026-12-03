@@ -1,4 +1,4 @@
-// features.js ver.06.07 : メニューに「ホーム画面に追加」（PWAインストール）ボタンを追加 / 冒険タブに「大阪府入試」カードを常設（data_os.js はタップ時に読み込み） / ピックアップ単元を期間(開始日・終了日)で再チェック / 72時間を超える古い取得結果は表示しない / 前面復帰・ホーム遷移で再取得 / 冒険タブに期間限定ダンジョン（専用ランキング・限定ミッション） / 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
+// features.js ver.06.08 : 通知設定（Webプッシュ・フェーズ1：メニューの「🔔 通知設定」） / メニューに「ホーム画面に追加」（PWAインストール）ボタンを追加 / 冒険タブに「大阪府入試」カードを常設（data_os.js はタップ時に読み込み） / ピックアップ単元を期間(開始日・終了日)で再チェック / 72時間を超える古い取得結果は表示しない / 前面復帰・ホーム遷移で再取得 / 冒険タブに期間限定ダンジョン（専用ランキング・限定ミッション） / 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
 //
 // 【運用ルール（ver.06.00〜）】 index.html は今後編集しない。画面の変更・機能追加はすべてこのファイルに書く。
 //   ・バージョンを変えるときは、下の APP_VERSION だけを書き換える（画面表示・タイトル・Service Workerのキャッシュ名に反映される）
@@ -8,7 +8,7 @@
 (function () {
 "use strict";
 const $ = id => document.getElementById(id);
-const APP_VERSION = "06.07";   // ★ 公開のたびに、ここだけを変更する
+const APP_VERSION = "06.08";   // ★ 公開のたびに、ここだけを変更する
 const RW = [55, 30, 12, 3], RN = ["N", "R", "SR", "SSR"];
 const RCOL = { N: "#4a90e2", R: "#c0c8d4", SR: "#f5c542", SSR: "#ff5fd2" };
 const RNG = { // [最小, 最大, 刻み]
@@ -780,6 +780,7 @@ body.has-tabs{padding-top:10px;padding-bottom:calc(104px + env(safe-area-inset-b
   const mb = $("menu-body");
   [rankB, recB, colB, setB, stats, acct].forEach(e => e && mb.appendChild(e));
   mb.insertAdjacentHTML("beforeend", '<div id="fx-install-box" style="display:none"><button type="button" class="btn" style="margin-top:14px" onclick="fxInstall()">📲 ホーム画面に追加</button><div style="text-align:center;font-size:11px;color:#999;margin-top:2px">アプリとして起動できるようになります（無料）</div></div>');
+  mb.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-sub" style="margin-top:14px" onclick="fxPushOpen()">🔔 通知設定</button>');
   mb.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-sub" style="margin-top:14px" onclick="fxBugOpen()">🐛 バグ報告</button>');
   mb.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-sub" style="margin-top:14px;color:#ff9a9a" onclick="fxLogout()">🚪 ログアウト</button><div style="text-align:center;font-size:11px;color:#999;margin-top:2px">この端末に保存したログイン情報も削除されます</div>');
   mb.insertAdjacentHTML("beforeend", '<div style="text-align:center;font-size:11px;color:#666;margin:8px 0">英単語クエスト ver.' + APP_VERSION + '</div>');
@@ -914,6 +915,7 @@ function autoLogin() {
 window.fxLogout = function () {
   if (!confirm("ログアウトしますか？\nこの端末に保存したログイン情報も削除されます。")) return;
   remClear(); pkClear();
+  try { pushUnbindThisDevice(); } catch (e) {}   // この端末への通知を、ログアウトするアカウントから外す
   try { if (stateSyncOk) pushStateToSheet(); flushPendingSessions(); } catch (e) {}   // 直前の進捗を送ってから戻る
   setTimeout(() => location.reload(), 800);
 };
@@ -1186,6 +1188,139 @@ endQuest = function () {
     }
   } catch (e) {}
   return r;
+};
+
+/* ================= 通知設定（Webプッシュ・ver.06.08：フェーズ1） =================
+   ・サーバーは別の Edge Function「push-service」（smart-service には触らない）
+   ・通知を受け取る/受け取らないは「端末ごと」。ONにした端末は localStorage に目印（eq_push_dev_生徒番号）を残し、
+     次回以降のログイン時に自動で登録し直す（通知の宛先は変わることがあるため）
+   ・ログアウトするとその端末の登録を外す（共用端末で、前の人宛ての通知が次の人に届かないようにする）
+   ・許可のダイアログは、スイッチをタップした直後にだけ出す（iPhone の仕様）
+   ・iPhone/iPad は、ホーム画面に追加したアプリから開いたときだけ使える */
+const VAPID_PUBLIC_KEY = "BA67VNhudfAMARJkZE3ZhJ5BfjWb_yrQ9pDZu1vzNjJRBsAYUadDg27_8nrPAMYfzk0BwDQ6qbn8wmHYdbmrlj4";
+const PUSH_URL = SUPABASE_FUNCTION_URL.replace("/smart-service", "/push-service");
+const PUSH_CATS = [["bonus", "🔥 ログインボーナス・連続記録"], ["message", "✉️ メッセージ・プレゼント"], ["notice", "📢 先生からのお知らせ"], ["event", "🏰 ダンジョン・ミッション"]];
+const PUSH = { busy: false };
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const pushFlagKey = () => "eq_push_dev_" + (currentStudent ? currentStudent.number : "");
+const pushFlag = () => { try { return localStorage.getItem(pushFlagKey()) === "1"; } catch (e) { return false; } };
+const pushFlagSet = on => { try { if (on) localStorage.setItem(pushFlagKey(), "1"); else localStorage.removeItem(pushFlagKey()); } catch (e) {} };
+
+function pushReq(params, timeoutMs, keepalive) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), timeoutMs || 10000);
+  return fetch(PUSH_URL, {
+    method: "POST", keepalive: !!keepalive, signal: c.signal,
+    headers: { "Content-Type": "application/json", apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: "Bearer " + SUPABASE_PUBLISHABLE_KEY },
+    body: JSON.stringify(params)
+  }).then(r => { if (!r.ok) throw new Error("http_" + r.status); return r.json(); }).finally(() => clearTimeout(t));
+}
+function b64uToBytes(s) {
+  const b = atob((s + "=".repeat((4 - s.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(b, ch => ch.charCodeAt(0));
+}
+const pushReg = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, rej) => setTimeout(() => rej(new Error("sw_timeout")), 8000))]);
+const pushGetSub = () => pushReg().then(reg => reg.pushManager.getSubscription());
+const pushMakeSub = () => pushReg().then(reg => reg.pushManager.getSubscription().then(s =>
+  s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(VAPID_PUBLIC_KEY) })));
+const pushRegister = s => pushReq({ action: "pushSubscribe", token: sessionToken, subscription: s.toJSON(), isPwa: isPwa(), ua: navigator.userAgent.slice(0, 200) });
+
+// この端末で通知をONにする（許可の確認 → 端末の登録 → サーバーに保存）。ボタンのタップから直接呼ぶこと
+function pushEnable() {
+  let ask;
+  if (Notification.permission === "denied") return Promise.resolve("denied");
+  ask = Notification.permission === "granted" ? Promise.resolve("granted") : Notification.requestPermission();
+  return ask.then(p => {
+    if (p !== "granted") return "denied";
+    return pushMakeSub().then(pushRegister).then(r => {
+      if (!r || r.result !== "success") throw new Error("server");
+      pushFlagSet(true); return "ok";
+    });
+  });
+}
+function pushDisable() {
+  return pushGetSub().then(s => {
+    if (!s) return;
+    return pushReq({ action: "pushUnsubscribe", endpoint: s.endpoint }).then(r => {
+      if (!r || r.result !== "success") throw new Error("server");
+      return s.unsubscribe();
+    });
+  }).then(() => pushFlagSet(false));
+}
+// ログイン直後：この端末でONにしていたら、宛先を登録し直す（許可が取り消されていたら目印を消す）
+function pushSyncOnLogin() {
+  if (!pushSupported() || !sessionToken || !currentStudent || !pushFlag()) return;
+  if (Notification.permission !== "granted") { if (Notification.permission === "denied") pushFlagSet(false); return; }
+  pushMakeSub().then(pushRegister).catch(() => {});
+}
+// ログアウト時：この端末の登録を、ログアウトするアカウントから外す
+function pushUnbindThisDevice() {
+  if (!pushSupported()) return;
+  pushGetSub().then(s => { if (s) pushReq({ action: "pushUnsubscribe", endpoint: s.endpoint }, 5000, true).catch(() => {}); }).catch(() => {});
+}
+const _pl2 = proceedLogin;
+proceedLogin = function (student, token) {
+  const r = _pl2.apply(this, arguments);
+  setTimeout(pushSyncOnLogin, 2000);
+  return r;
+};
+
+window.fxPushOpen = function () {
+  fxModal("fx-push-modal", '<h2 style="margin:0 0 10px">🔔 通知設定</h2><div id="fx-push-body" style="font-size:14px;line-height:1.7">読み込み中…</div>');
+  pushRender();
+};
+function pushNote(msg) { const e = $("fx-push-body"); if (e) e.innerHTML = '<p style="margin:0">' + msg + '</p>'; }
+function pushRender() {
+  if (!$("fx-push-body")) return;
+  if (isIos() && !isPwa()) return pushNote("iPhone・iPadでは、<b>ホーム画面に追加したアプリ</b>から開いたときだけ通知を使えます。<br>メニューの「📲 ホーム画面に追加」から追加して、ホーム画面のアイコンから開き直してください。");
+  if (!pushSupported()) return pushNote("この端末・ブラウザでは通知を使えません。");
+  if (!sessionToken) return pushNote("ログインしてから開いてください。");
+  pushGetSub().catch(() => null).then(sub => {
+    return pushReq({ action: "pushPrefsGet", token: sessionToken, endpoint: sub ? sub.endpoint : "" }).then(r => {
+      if (!$("fx-push-body")) return;
+      if (!r || r.result !== "success") throw new Error("server");
+      const on = !!(sub && r.bound && Notification.permission === "granted");
+      let h = "";
+      if (Notification.permission === "denied") h += '<p style="color:var(--danger-color);margin:0 0 10px">通知がブロックされています。端末（またはブラウザ）の設定で、このアプリの通知を許可してから開き直してください。</p>';
+      h += `<label style="display:flex;align-items:center;gap:10px;font-weight:bold;margin:6px 0"><input type="checkbox" id="fx-push-on" style="width:22px;height:22px" ${on ? "checked" : ""} ${Notification.permission === "denied" ? "disabled" : ""} onchange="fxPushToggle(this.checked)"> この端末で通知を受け取る</label>`;
+      if (on) {
+        h += '<div style="margin-top:10px;font-size:13px;color:#aaa">受け取る通知の種類</div>';
+        h += PUSH_CATS.map(c => `<label style="display:flex;align-items:center;gap:10px;margin:4px 0"><input type="checkbox" style="width:20px;height:20px" ${r.prefs.cats[c[0]] ? "checked" : ""} onchange="fxPushCat('${c[0]}',this.checked)"> ${c[1]}</label>`).join("");
+        h += '<div style="margin-top:10px;font-size:13px;color:#aaa">ログインボーナスのお知らせ時刻</div>';
+        h += '<select class="fx-field" onchange="fxPushHour(this.value)">' + [16, 17, 18, 19, 20, 21].map(x => `<option value="${x}" ${r.prefs.remindHour === x ? "selected" : ""}>${x}:00</option>`).join("") + '</select>';
+        h += '<button type="button" class="btn btn-sub" style="margin-top:10px" onclick="fxPushTest()">🔔 テスト通知を送る</button>';
+      }
+      $("fx-push-body").innerHTML = h;
+    });
+  }).catch(() => pushNote("読み込めませんでした。電波の良い場所でもう一度お試しください。"));
+}
+window.fxPushToggle = function (on) {
+  if (PUSH.busy) return; PUSH.busy = true;
+  const cb = $("fx-push-on"); if (cb) cb.disabled = true;
+  const done = () => { PUSH.busy = false; pushRender(); };
+  if (on) {
+    pushEnable().then(res => { fxToast(res === "ok" ? "通知をONにしました" : "通知が許可されませんでした"); })
+      .catch(() => fxToast("設定できませんでした。もう一度お試しください")).then(done);
+  } else {
+    pushDisable().then(() => fxToast("通知をOFFにしました")).catch(() => fxToast("設定できませんでした。もう一度お試しください")).then(done);
+  }
+};
+window.fxPushCat = function (k, v) {
+  pushReq({ action: "pushPrefsSet", token: sessionToken, cats: { [k]: !!v } }).then(r => fxToast(r && r.result === "success" ? "保存しました" : "保存できませんでした"))
+    .catch(() => fxToast("保存できませんでした"));
+};
+window.fxPushHour = function (v) {
+  pushReq({ action: "pushPrefsSet", token: sessionToken, remindHour: Number(v) }).then(r => fxToast(r && r.result === "success" ? "保存しました" : "保存できませんでした"))
+    .catch(() => fxToast("保存できませんでした"));
+};
+window.fxPushTest = function () {
+  pushGetSub().then(s => {
+    if (!s) throw new Error("nosub");
+    return pushReq({ action: "pushTest", token: sessionToken, endpoint: s.endpoint }, 15000);
+  }).then(r => {
+    const m = { too_fast: "少し待ってからもう一度押してください", not_bound: "この端末が未登録です。一度OFFにして、もう一度ONにしてください", push_not_configured: "サーバーの通知設定が未完了です" };
+    fxToast(r && r.result === "success" ? "送りました。数秒待ってね" : (m[r && r.message] || "送れませんでした"));
+  }).catch(() => fxToast("送れませんでした"));
 };
 
 /* ================= PWA：Service Worker登録と更新通知 ================= */
