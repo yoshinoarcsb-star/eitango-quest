@@ -1,4 +1,4 @@
-// features.js ver.06.08 : 通知設定（Webプッシュ・フェーズ1：メニューの「🔔 通知設定」） / メニューに「ホーム画面に追加」（PWAインストール）ボタンを追加 / 冒険タブに「大阪府入試」カードを常設（data_os.js はタップ時に読み込み） / ピックアップ単元を期間(開始日・終了日)で再チェック / 72時間を超える古い取得結果は表示しない / 前面復帰・ホーム遷移で再取得 / 冒険タブに期間限定ダンジョン（専用ランキング・限定ミッション） / 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
+// features.js ver.06.09 : 通知をタップしたときの画面遷移（メッセージ／ミッション）を追加 / ver.06.08 : 通知設定（Webプッシュ・フェーズ1：メニューの「🔔 通知設定」） / メニューに「ホーム画面に追加」（PWAインストール）ボタンを追加 / 冒険タブに「大阪府入試」カードを常設（data_os.js はタップ時に読み込み） / ピックアップ単元を期間(開始日・終了日)で再チェック / 72時間を超える古い取得結果は表示しない / 前面復帰・ホーム遷移で再取得 / 冒険タブに期間限定ダンジョン（専用ランキング・限定ミッション） / 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
 //
 // 【運用ルール（ver.06.00〜）】 index.html は今後編集しない。画面の変更・機能追加はすべてこのファイルに書く。
 //   ・バージョンを変えるときは、下の APP_VERSION だけを書き換える（画面表示・タイトル・Service Workerのキャッシュ名に反映される）
@@ -8,7 +8,7 @@
 (function () {
 "use strict";
 const $ = id => document.getElementById(id);
-const APP_VERSION = "06.08";   // ★ 公開のたびに、ここだけを変更する
+const APP_VERSION = "06.09";   // ★ 公開のたびに、ここだけを変更する
 const RW = [55, 30, 12, 3], RN = ["N", "R", "SR", "SSR"];
 const RCOL = { N: "#4a90e2", R: "#c0c8d4", SR: "#f5c542", SSR: "#ff5fd2" };
 const RNG = { // [最小, 最大, 刻み]
@@ -1258,10 +1258,38 @@ function pushUnbindThisDevice() {
   if (!pushSupported()) return;
   pushGetSub().then(s => { if (s) pushReq({ action: "pushUnsubscribe", endpoint: s.endpoint }, 5000, true).catch(() => {}); }).catch(() => {});
 }
+// 通知をタップしたときの画面遷移。通知の url に付けた ?open=msg / ?open=mission を読み取って開く
+function pushOpenOf(u) { try { return new URL(u, location.href).searchParams.get("open") || ""; } catch (e) { return ""; } }
+function pushDeepLink(o) {
+  if (!currentStudent) return;
+  if (o === "msg" && window.fxMsgOpen) window.fxMsgOpen();
+  else if (o === "mission") changeScreen("screen-missions");
+}
+// ログイン後のホーム画面が表示されるまで待ってから開く（ログイン処理に上書きされないように）
+function pushWhenReady(fn) {
+  let n = 0;
+  const t = setInterval(() => {
+    const a = document.querySelector(".screen.active");
+    const ready = !!(currentStudent && a && a.id !== "screen-login");
+    if (ready || ++n > 40) { clearInterval(t); if (ready) setTimeout(fn, 600); }
+  }, 500);
+}
+function pushDeepFromUrl() {
+  const o = new URLSearchParams(location.search).get("open");
+  if (!o) return;
+  try { history.replaceState(null, "", location.pathname); } catch (e) {}   // 次回の起動で、また開いてしまわないように消す
+  pushWhenReady(() => pushDeepLink(o));
+}
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", e => {   // すでにアプリを開いているときにタップされた場合
+    if (e.data && e.data.type === "push-open") { const o = pushOpenOf(e.data.url); if (o) pushDeepLink(o); }
+  });
+}
 const _pl2 = proceedLogin;
 proceedLogin = function (student, token) {
   const r = _pl2.apply(this, arguments);
   setTimeout(pushSyncOnLogin, 2000);
+  pushDeepFromUrl();
   return r;
 };
 

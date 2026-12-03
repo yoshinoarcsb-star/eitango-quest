@@ -1,6 +1,6 @@
 // ★ バージョンは features.js の APP_VERSION だけを書き換える（キャッシュ名の切り替えのために、このファイルを編集する必要はない）。
 //   features.js が sw.js?v=XX.XX で登録するので、キャッシュ名 eq-XX.XX は自動で切り替わる。
-// ★ ver.06.08〜：Webプッシュ通知の受信（push / notificationclick）を末尾に追加。
+// ★ ver.06.08〜：Webプッシュ通知の受信（push / notificationclick）を末尾に追加。ver.06.09〜：通知タップで開く画面（?open=msg など）に対応。
 const VERSION = "eq-" + (new URL(self.location.href).searchParams.get("v") || "0");
 const CORE = ["./", "index.html", "features.js", "manifest.json", "icon-192.png", "icon-512.png"];
 // 管理画面・授業コンソール・成績書・設定ファイルは絶対にPWAの対象にしない（SWは何も介入しない）
@@ -53,7 +53,9 @@ self.addEventListener("notificationclick", e => {
   e.notification.close();
   const url = new URL((e.notification.data && e.notification.data.url) || "./index.html", self.registration.scope).href;
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
-    for (const c of list) { if ("focus" in c) return c.focus(); }
+    for (const c of list) {
+      if ("focus" in c) { c.postMessage({ type: "push-open", url }); return c.focus(); }   // 開いているアプリには、開く画面を伝える
+    }
     return self.clients.openWindow(url);
   }));
 });

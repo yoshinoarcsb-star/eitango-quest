@@ -131,6 +131,7 @@
         <button onclick="switchTab('pickup')" id="tab-btn-pickup">ピックアップ単元</button>
         <button onclick="switchTab('event')" id="tab-btn-event">期間限定ダンジョン</button>
         <button onclick="switchTab('message')" id="tab-btn-message">メッセージ</button>
+        <button onclick="switchTab('push')" id="tab-btn-push">通知</button>
         <button onclick="switchTab('bug')" id="tab-btn-bug">バグ報告</button>
     </div>
 
@@ -412,6 +413,7 @@
                     <label class="f">🎁 ポイント<input type="number" id="ms-p" min="0" value="0" style="width:80px;"></label>
                     <label class="f">🎁 チケット(枚)<input type="number" id="ms-t" min="0" value="0" style="width:80px;"></label>
                     <label class="chk" style="align-self:flex-end;"><input type="checkbox" id="ms-imp"> 📌 重要（一覧の先頭に固定）</label>
+                    <label class="chk" style="align-self:flex-end;"><input type="checkbox" id="ms-push" checked> 🔔 スマホにも通知する（通知をONにしている生徒だけ）</label>
                 </div>
                 <label class="f" style="margin-top:10px;">本文（1000文字まで）<textarea id="ms-body" rows="5" maxlength="1000" style="width:100%;box-sizing:border-box;background:#0f1730;color:#fff;border:1px solid #444;border-radius:6px;padding:8px;"></textarea></label>
                 <div class="count-note" id="ms-preview" style="margin-top:10px;"></div>
@@ -423,6 +425,47 @@
                 <div class="table-wrap"><table>
                     <thead><tr><th>送信日時</th><th>タイトル / 本文</th><th>対象</th><th>既読</th><th>報酬 / 受取</th><th>表示期限</th><th></th></tr></thead>
                     <tbody id="ms-tbody"></tbody></table></div>
+            </div>
+        </div>
+
+        <!-- ============ 通知（Webプッシュ） ============ -->
+        <div id="screen-push" class="screen">
+            <div class="panel">
+                <h2>🔔 通知を送る</h2>
+                <div class="count-note">生徒のスマホ・PCに通知を送ります。<b>通知をONにしている生徒だけ</b>に届きます（アプリ内の「🔔 通知設定」でONにした端末）。対象は「送信ボタンを押した時点の生徒」で固定されます。校舎・学年・教材が未選択なら全員、生徒番号を入力した場合はその番号だけが対象です。通知はあとから取り消せません（予約中のものだけ取り消せます）。</div>
+                <div class="pk-field"><b style="font-size:13px;">校舎</b><div id="ps-sc-checks"></div></div>
+                <div class="pk-field"><b style="font-size:13px;">学年</b><div id="ps-gr-checks"></div></div>
+                <div class="add-form">
+                    <label class="f">教材<select id="ps-tb" onchange="pushPreview()"></select></label>
+                    <label class="f" style="flex:1;min-width:220px;">生徒番号を直接指定（空白・カンマ・改行区切り）<textarea id="ps-nums" rows="2" oninput="pushPreview()" style="background:#0f1730;color:#fff;border:1px solid #444;border-radius:6px;padding:8px;"></textarea></label>
+                </div>
+                <div class="add-form" style="margin-top:10px;">
+                    <label class="f">タイトル（40文字まで）<input type="text" id="ps-title" maxlength="40" style="width:260px;"></label>
+                    <label class="f">種類（生徒がOFFにしている種類は届きません）<select id="ps-cat"></select></label>
+                    <label class="f">タップしたとき<select id="ps-open"></select></label>
+                </div>
+                <label class="f" style="margin-top:10px;">本文（100文字まで。スマホのロック画面にも表示されるので、個人名や成績は書かないでください）<textarea id="ps-body" rows="3" maxlength="100" style="width:100%;box-sizing:border-box;background:#0f1730;color:#fff;border:1px solid #444;border-radius:6px;padding:8px;"></textarea></label>
+                <div class="add-form" style="margin-top:10px;">
+                    <label class="chk"><input type="radio" name="ps-when" value="now" checked onchange="pushWhenChange()"> 今すぐ送る</label>
+                    <label class="chk"><input type="radio" name="ps-when" value="at" onchange="pushWhenChange()"> 日時を指定して予約する</label>
+                    <input type="datetime-local" id="ps-at" disabled>
+                </div>
+                <div class="count-note" id="ps-preview" style="margin-top:10px;"></div>
+                <button class="btn" onclick="sendPush()">🔔 送信</button>
+                <div class="msg" id="ps-msgbox"></div>
+            </div>
+            <div class="panel">
+                <h2 style="font-size:15px;">通知の登録状況</h2>
+                <div class="count-note" id="ps-stat-head">読み込み中…</div>
+                <div class="table-wrap"><table>
+                    <thead><tr><th>校舎</th><th>在籍</th><th>通知ON</th><th>割合</th></tr></thead>
+                    <tbody id="ps-stat-tbody"></tbody></table></div>
+            </div>
+            <div class="panel">
+                <h2 style="font-size:15px;">送信履歴</h2>
+                <div class="table-wrap"><table>
+                    <thead><tr><th>日時</th><th>タイトル / 本文</th><th>対象</th><th>結果</th><th>状態</th><th></th></tr></thead>
+                    <tbody id="ps-tbody"></tbody></table></div>
             </div>
         </div>
 
@@ -813,6 +856,7 @@ const TAB_REQUIRES = {
     pickup: ["pickups"],
     gift: [],
     message: [],
+    push: [],
     bug: [],
     event: [],
 };
@@ -853,6 +897,7 @@ function renderTab(name) {
     else if (name === "pickup") { buildPickupUnitOptions(); renderPickups(); }
     else if (name === "gift") { updateGiftPreview(); loadGifts(); }
     else if (name === "message") { updateMsgPreview(); loadMessages(); }
+    else if (name === "push") initPushTab();
     else if (name === "bug") loadBugs();
     else if (name === "event") loadEvents();
 }
@@ -2054,13 +2099,21 @@ function sendMsg() {
     if (!tg.list.length) return fail("対象の生徒がいません");
     if ((p || t) && !days) return fail("報酬を付けるときは、表示期間（受取期限）を1日以上にしてください");
     const rwTxt = (p || t) ? "（報酬 " + (p ? p + "pt " : "") + (t ? "🎫×" + t : "") + "）" : "";
-    if (!confirm(`「${title}」${rwTxt}を ${tg.list.length} 名に送信します。\n対象は今この時点の生徒で固定されます。よろしいですか？`)) return;
+    const withPush = document.getElementById("ms-push").checked;
+    if (!confirm(`「${title}」${rwTxt}を ${tg.list.length} 名に送信します。${withPush ? "\n🔔 通知をONにしている生徒には、スマホにも通知します。" : ""}\n対象は今この時点の生徒で固定されます。よろしいですか？`)) return;
+    if (withPush && isNightJst(new Date()) && !confirm("今は夜間です。通知が生徒のスマホに鳴ります。このまま送りますか？")) return;
     box.innerText = "送信中…";
     requestSheet({ action: "adminMessageCreate", title, body, important: document.getElementById("ms-imp").checked, reward: (p || t) ? { p, t } : undefined,
         targetNumbers: tg.list.map(s => String(s.number)), targetDesc: tg.desc,
         expiresAt: days ? new Date(Date.now() + days * 86400000).toISOString() : null }, 30000).then(res => {
         if (res && res.result === "success") {
             box.className = "msg ok"; box.innerText = tg.list.length + " 名に送信しました";
+            if (withPush) {   // メッセージの送信に成功したあとで、通知を送る（通知が失敗してもメッセージは届いている）
+                pushRequest({ action: "adminPushCreate", title: "✉️ 先生からメッセージ", body: title.slice(0, 40) + ((p || t) ? " 🎁" : ""), cat: "message",
+                    url: "./index.html?open=msg", targetNumbers: tg.list.map(s => String(s.number)), targetDesc: "メッセージ: " + tg.desc }, 60000).then(r => {
+                    box.innerText += r && r.result === "success" ? "（通知：" + r.stat.ok + " 台に送信）" : "（通知は送信できませんでした。メッセージは送信済みです）";
+                }).catch(() => { box.innerText += "（通知は送信できませんでした。メッセージは送信済みです）"; });
+            }
             document.getElementById("ms-title").value = ""; document.getElementById("ms-body").value = ""; document.getElementById("ms-p").value = 0; document.getElementById("ms-t").value = 0; loadMessages();
         } else fail("送信に失敗しました" + (res && res.message ? "（" + res.message + "）" : ""));
     }).catch(e => fail(giftErrText(e)));
@@ -2082,6 +2135,126 @@ function revokeMsg(id) {
     if (!confirm("このメッセージを取り消します（生徒の画面から消えます）。よろしいですか？")) return;
     requestSheet({ action: "adminMessageRevoke", id }).then(res => { if (res && res.result === "success") loadMessages(); else alert("取り消せませんでした"); })
         .catch(e => alert(giftErrText(e)));
+}
+
+/* ============ 通知（Webプッシュ。要：Edge Function「push-service」と push.sql / push2.sql） ============ */
+const PUSH_URL = SUPABASE_FUNCTION_URL.replace("/smart-service", "/push-service");
+function pushRequest(params, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs || 15000);
+    return fetch(PUSH_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "apikey": SUPABASE_PUBLISHABLE_KEY, "Authorization": "Bearer " + SUPABASE_PUBLISHABLE_KEY },
+        body: JSON.stringify(Object.assign({ adminSecret: getAdminSecret() }, params)),
+        signal: controller.signal
+    }).then(res => { if (!res.ok) throw new Error("http_" + res.status); return res.json(); }).finally(() => clearTimeout(timer));
+}
+const PUSH_OPEN = [["./index.html", "アプリを開く（ホーム）"], ["./index.html?open=msg", "メッセージ画面を開く"], ["./index.html?open=mission", "ミッション画面を開く"]];
+const PUSH_CAT = [["notice", "先生からのお知らせ"], ["event", "ダンジョン・ミッション"]];
+const PUSH_ST = { pending: "予約中", sending: "送信中", sent: "送信済み", cancelled: "取消済み", failed: "失敗" };
+let pushReachTimer = null, pushReachInfo = null;
+const isNightJst = d => { const h = new Date(d.getTime() + 9 * 3600e3).getUTCHours(); return h >= 22 || h < 7; };
+function pushErrText(e) {
+    const m = String(e && e.message || e);
+    if (m === "http_404") return "通知用のサーバー（push-service）が見つかりません。デプロイされているか確認してください";
+    if (/^http_(401|403)/.test(m)) return "通知用のサーバーに接続できません（Verify JWT がONのままの可能性があります）";
+    return "通信に失敗しました";
+}
+function buildPushForm() {
+    const mk = (cls, vals) => vals.map(v => `<label class="chk"><input type="checkbox" class="${cls}" value="${escapeAttr(v)}" onchange="pushPreview()"> ${escapeHtml(v)}</label>`).join("");
+    document.getElementById("ps-sc-checks").innerHTML = mk("ps-sc", SCHOOLS);
+    document.getElementById("ps-gr-checks").innerHTML = mk("ps-gr", GRADE_OPTIONS);
+    document.getElementById("ps-tb").innerHTML = '<option value="">すべて</option>' + textbookOptionsHtml("");
+    document.getElementById("ps-cat").innerHTML = PUSH_CAT.map(c => `<option value="${c[0]}">${c[1]}</option>`).join("");
+    document.getElementById("ps-open").innerHTML = PUSH_OPEN.map(c => `<option value="${escapeAttr(c[0])}">${c[1]}</option>`).join("");
+}
+function pushTargets() {
+    const chk = c => Array.from(document.querySelectorAll("." + c + ":checked")).map(x => x.value);
+    const sc = chk("ps-sc"), gr = chk("ps-gr"), tb = document.getElementById("ps-tb").value;
+    const nums = document.getElementById("ps-nums").value.split(/[\s,、]+/).filter(Boolean);
+    if (nums.length) { const set = new Set(nums); const list = allStudents.filter(s => set.has(String(s.number))); return { list, desc: "番号指定 " + list.length + "名" }; }
+    const list = allStudents.filter(s => (!sc.length || sc.includes(s.school || "")) && (!gr.length || gr.includes(s.grade || "")) && (!tb || tbOf(s) === tb));
+    return { list, desc: [sc.join("・") || "全校舎", gr.join("・") || "全学年", tb ? tbLabel(tb) : "全教材"].join(" / ") };
+}
+function pushWhenChange() {
+    const at = document.querySelector('input[name="ps-when"]:checked').value === "at";
+    const el = document.getElementById("ps-at"); el.disabled = !at;
+    if (at && !el.value) { const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); el.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
+}
+function pushPreview() {
+    const el = document.getElementById("ps-preview"); if (!el) return;
+    const tg = pushTargets();
+    el.innerText = "現在の対象生徒: " + tg.list.length + " 名（通知ONの人数を確認中…）";
+    pushReachInfo = null;
+    clearTimeout(pushReachTimer);
+    if (!tg.list.length) { el.innerText = "現在の対象生徒: 0 名"; return; }
+    pushReachTimer = setTimeout(() => {
+        pushRequest({ action: "adminPushReach", targetNumbers: tg.list.map(s => String(s.number)) }).then(r => {
+            if (!r || r.result !== "success") throw new Error("bad");
+            pushReachInfo = r;
+            el.innerText = "現在の対象生徒: " + tg.list.length + " 名 → 通知ON: " + r.students + " 名（" + r.devices + " 台）に届きます";
+        }).catch(e => { el.innerText = "現在の対象生徒: " + tg.list.length + " 名（通知ONの人数は取得できませんでした：" + pushErrText(e) + "）"; });
+    }, 400);
+}
+function initPushTab() { pushWhenChange(); pushPreview(); loadPushStats(); loadPushNotices(); }
+function sendPush() {
+    const box = document.getElementById("ps-msgbox"); box.className = "msg";
+    const fail = t => { box.className = "msg err"; box.innerText = t; };
+    const title = document.getElementById("ps-title").value.trim(), body = document.getElementById("ps-body").value.trim();
+    const tg = pushTargets(), when = document.querySelector('input[name="ps-when"]:checked').value;
+    if (!title) return fail("タイトルを入力してください");
+    if (!body) return fail("本文を入力してください");
+    if (!tg.list.length) return fail("対象の生徒がいません");
+    let scheduledAt = null;
+    if (when === "at") {
+        const v = document.getElementById("ps-at").value;
+        if (!v || isNaN(new Date(v).getTime())) return fail("予約する日時を入力してください");
+        if (new Date(v).getTime() < Date.now() + 2 * 60000) return fail("予約日時は、今より先の時刻にしてください");
+        scheduledAt = new Date(v).toISOString();
+    }
+    const on = pushReachInfo ? "（うち通知ON " + pushReachInfo.students + " 名）" : "";
+    if (!confirm(`「${title}」を ${tg.list.length} 名${on}に${scheduledAt ? new Date(scheduledAt).toLocaleString("ja-JP") + " に送るよう予約" : "今すぐ送信"}します。\n送った通知は取り消せません。よろしいですか？`)) return;
+    if (isNightJst(scheduledAt ? new Date(scheduledAt) : new Date()) && !confirm("送信時刻が夜間（22時〜7時）です。通知が生徒のスマホに鳴ります。このまま送りますか？")) return;
+    box.innerText = "送信中…";
+    pushRequest({ action: "adminPushCreate", title, body, cat: document.getElementById("ps-cat").value, url: document.getElementById("ps-open").value,
+        targetNumbers: tg.list.map(s => String(s.number)), targetDesc: tg.desc, scheduledAt }, 90000).then(res => {
+        if (res && res.result === "success") {
+            box.className = "msg ok";
+            box.innerText = res.scheduled ? "予約しました（定期実行が設定されていないと、時刻になっても送られません）"
+                : res.stat.ok + " 台に送信しました" + (res.stat.fail ? "（失敗 " + res.stat.fail + " 台）" : "") + (res.stat.skippedOff ? "。この種類をOFFにしている " + res.stat.skippedOff + " 名には送っていません" : "");
+            document.getElementById("ps-title").value = ""; document.getElementById("ps-body").value = "";
+            loadPushNotices();
+        } else fail("送信できませんでした" + (res && res.message ? "（" + (res.message === "push_not_configured" ? "サーバーの通知設定（VAPID）が未完了です" : res.message) + "）" : ""));
+    }).catch(e => fail(pushErrText(e)));
+}
+function loadPushStats() {
+    const head = document.getElementById("ps-stat-head"), tb = document.getElementById("ps-stat-tbody");
+    pushRequest({ action: "adminPushStats" }, 30000).then(r => {
+        if (!r || r.result !== "success") throw new Error("bad");
+        const cron = r.cronLastAt ? "予約送信の定期実行: 最後に動いたのは " + formatDateTime(r.cronLastAt) + (Date.now() - Date.parse(r.cronLastAt) > 15 * 60000 ? "（止まっている可能性があります）" : "（正常）")
+            : "予約送信の定期実行: まだ動いた記録がありません（予約送信を使うには push_cron.sql の設定が必要です。「今すぐ送る」は設定なしで使えます）";
+        head.innerText = "通知ON: " + r.studentsOn + " / " + r.totalStudents + " 名（" + pct(r.studentsOn, r.totalStudents) + "%）・登録端末 " + r.devices + " 台　／　" + cron;
+        tb.innerHTML = (r.bySchool || []).map(s => `<tr><td>${escapeHtml(s.school)}</td><td>${s.total}</td><td>${s.on}</td><td>${pct(s.on, s.total)}%</td></tr>`).join("") || '<tr><td colspan="4" style="color:#999;">データがありません</td></tr>';
+    }).catch(e => { head.innerText = "取得できませんでした：" + pushErrText(e); tb.innerHTML = ""; });
+}
+function loadPushNotices() {
+    const tb = document.getElementById("ps-tbody");
+    pushRequest({ action: "adminPushNotices" }, 30000).then(r => {
+        if (!r || r.result !== "success") throw new Error("bad");
+        tb.innerHTML = (r.notices || []).map(n => {
+            const s = n.stat, st = PUSH_ST[n.status] || n.status;
+            const when = n.status === "pending" ? "予約 " + formatDateTime(n.scheduledAt) : formatDateTime(n.sentAt || n.createdAt);
+            const res = s ? "成功 " + s.ok + " 台" + (s.fail ? " / 失敗 " + s.fail + " 台" : "") + "<br><span style=\"color:#aaa;font-size:12px;\">通知ON " + s.withDevice + " / " + s.targets + " 名" + (s.skippedOff ? "・種類OFF " + s.skippedOff + " 名" : "") + "</span>" : "—";
+            return `<tr><td>${when}</td><td><b>${escapeHtml(n.title)}</b><br><span style="color:#aaa;font-size:12px;">${escapeHtml(String(n.body || "").slice(0, 60))}</span></td>
+                <td>${escapeHtml(n.targetDesc || "")}（${n.targetCount}名）</td><td>${res}</td><td>${escapeHtml(st)}</td>
+                <td>${n.status === "pending" ? `<button class="btn danger small" onclick="cancelPush('${escapeAttr(n.id)}')">予約を取り消す</button>` : ""}</td></tr>`;
+        }).join("") || '<tr><td colspan="6" style="color:#999;">送信履歴はありません</td></tr>';
+    }).catch(e => { tb.innerHTML = '<tr><td colspan="6" style="color:#e94560;">履歴を取得できませんでした：' + escapeHtml(pushErrText(e)) + '</td></tr>'; });
+}
+function cancelPush(id) {
+    if (!confirm("この予約を取り消します。よろしいですか？")) return;
+    pushRequest({ action: "adminPushCancel", id }).then(r => { if (r && r.result === "success") loadPushNotices(); else alert("取り消せませんでした（すでに送信された可能性があります）"); })
+        .catch(e => alert(pushErrText(e)));
 }
 
 /* ============ バグ報告（要：Edge Functionに adminBugReports / adminBugUpdate） ============ */
@@ -2411,6 +2584,7 @@ window.onload = function () {
     buildMasterOptions();
     buildGiftChecks();
     buildMsgChecks();
+    buildPushForm();
     buildEventForm();
     initialLoad();
 };
