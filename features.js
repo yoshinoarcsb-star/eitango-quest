@@ -1,4 +1,4 @@
-// features.js ver.06.09 : 通知をタップしたときの画面遷移（メッセージ／ミッション）を追加 / ver.06.08 : 通知設定（Webプッシュ・フェーズ1：メニューの「🔔 通知設定」） / メニューに「ホーム画面に追加」（PWAインストール）ボタンを追加 / 冒険タブに「大阪府入試」カードを常設（data_os.js はタップ時に読み込み） / ピックアップ単元を期間(開始日・終了日)で再チェック / 72時間を超える古い取得結果は表示しない / 前面復帰・ホーム遷移で再取得 / 冒険タブに期間限定ダンジョン（専用ランキング・限定ミッション） / 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
+// features.js ver.06.10 : 期間限定ダンジョンの個別配信（「あなた専用」表示） / ver.06.09 : 通知をタップしたときの画面遷移（メッセージ／ミッション）を追加 / ver.06.08 : 通知設定（Webプッシュ・フェーズ1：メニューの「🔔 通知設定」） / メニューに「ホーム画面に追加」（PWAインストール）ボタンを追加 / 冒険タブに「大阪府入試」カードを常設（data_os.js はタップ時に読み込み） / ピックアップ単元を期間(開始日・終了日)で再チェック / 72時間を超える古い取得結果は表示しない / 前面復帰・ホーム遷移で再取得 / 冒険タブに期間限定ダンジョン（専用ランキング・限定ミッション） / 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
 //
 // 【運用ルール（ver.06.00〜）】 index.html は今後編集しない。画面の変更・機能追加はすべてこのファイルに書く。
 //   ・バージョンを変えるときは、下の APP_VERSION だけを書き換える（画面表示・タイトル・Service Workerのキャッシュ名に反映される）
@@ -8,7 +8,7 @@
 (function () {
 "use strict";
 const $ = id => document.getElementById(id);
-const APP_VERSION = "06.09";   // ★ 公開のたびに、ここだけを変更する
+const APP_VERSION = "06.10";   // ★ 公開のたびに、ここだけを変更する
 const RW = [55, 30, 12, 3], RN = ["N", "R", "SR", "SSR"];
 const RCOL = { N: "#4a90e2", R: "#c0c8d4", SR: "#f5c542", SSR: "#ff5fd2" };
 const RNG = { // [最小, 最大, 刻み]
@@ -1022,7 +1022,7 @@ function renderEventCards() {
     const n = ev.runCount > 0 ? Math.min(ev.runCount, ev.words.length) : ev.words.length;
     const id = esc2(ev.id);
     return `<div class="fx-evcard">
-      <div class="fx-evt">🔥 期間限定ダンジョン <span class="badge-tag" style="background:#ff9a4d;color:#2a1500;font-weight:bold">${esc2(evLeft(ev))}</span></div>
+      <div class="fx-evt">🔥 期間限定ダンジョン ${ev.personal ? '<span class="badge-tag" style="background:#ffd34d;color:#2a1500;font-weight:bold">🎯 あなた専用</span> ' : ""}<span class="badge-tag" style="background:#ff9a4d;color:#2a1500;font-weight:bold">${esc2(evLeft(ev))}</span></div>
       <div style="font-weight:bold;font-size:18px">${esc2(ev.title)}</div>
       ${ev.description ? `<div style="font-size:13px;color:#ffe3c4;margin-top:2px">${esc2(ev.description)}</div>` : ""}
       <div style="font-size:12px;color:#ffd0a0;margin-top:4px">全${ev.words.length}語から${n}問出題 ・ 練習／テスト／タイピング</div>

@@ -502,6 +502,12 @@
                 </div>
                 <div class="pk-field" style="margin-top:10px;"><b style="font-size:13px;">対象の校舎（未選択＝全校舎）</b><div id="ev-sc-checks"></div></div>
                 <div class="pk-field"><b style="font-size:13px;">対象の学年（未選択＝全学年）</b><div id="ev-gr-checks"></div></div>
+                <div class="pk-field">
+                    <b style="font-size:13px;">🎯 個別配信：生徒番号を直接指定（空欄＝上の校舎・学年で配信）</b>
+                    <div class="count-note">ここに番号を入れると<b>その生徒だけ</b>にダンジョンが表示されます（上の校舎・学年の指定は無視されます）。空白・カンマ・改行区切り。ランキング上位者の番号を貼り付けることもできます。</div>
+                    <textarea id="ev-nums" rows="2" oninput="evUpdateTargetPreview()" style="width:100%;box-sizing:border-box;background:#0f1730;color:#fff;border:1px solid #444;border-radius:6px;padding:8px;"></textarea>
+                    <div class="count-note" id="ev-nums-preview" style="margin-top:4px;"></div>
+                </div>
 
                 <h2 style="font-size:15px; margin-top:14px;">出題する単語</h2>
                 <div class="add-form">
@@ -551,6 +557,30 @@
                 <div class="table-wrap" style="max-height:none;"><table>
                     <thead><tr><th>状態</th><th>タイトル</th><th>期間</th><th>単語 / 出題</th><th>対象</th><th>ミッション</th><th></th></tr></thead>
                     <tbody id="ev-tbody"></tbody></table></div>
+            </div>
+
+            <div class="panel" id="ev-prog-panel" style="display:none;">
+                <h2 style="font-size:15px;" id="ev-prog-title">生徒別の参加状況</h2>
+                <div class="count-note" id="ev-prog-note"></div>
+                <div class="filter-row">
+                    <label class="f">表示<select id="ev-prog-filter" onchange="evRenderProgress()">
+                        <option value="all">全員</option>
+                        <option value="played">挑戦済みのみ</option>
+                        <option value="none">未挑戦のみ</option>
+                    </select></label>
+                    <label class="f">並び順<select id="ev-prog-sort" onchange="evRenderProgress()">
+                        <option value="correct">正解数が多い順</option>
+                        <option value="clears">挑戦回数が多い順</option>
+                        <option value="days">挑戦日数が多い順</option>
+                        <option value="last">最終挑戦が新しい順</option>
+                        <option value="number">生徒番号順</option>
+                    </select></label>
+                    <button class="btn sub small" onclick="evCopyNone()" style="margin-top:16px;">未挑戦の生徒番号をコピー</button>
+                    <button class="btn sub small" onclick="evProgCsv()" style="margin-top:16px;">CSVで保存</button>
+                </div>
+                <div class="table-wrap"><table>
+                    <thead><tr><th>番号</th><th>氏名</th><th>校舎</th><th>学年</th><th>挑戦回数</th><th>正解数</th><th>挑戦日数</th><th>最高点</th><th>最終挑戦</th><th>ミッション受取</th></tr></thead>
+                    <tbody id="ev-prog-tbody"></tbody></table></div>
             </div>
 
             <div class="panel" id="ev-rank-panel" style="display:none;">
@@ -2308,6 +2338,18 @@ function buildEventForm() {
     evRefreshSources("sanseido");
     EV_SET_FILES.forEach(id => evLoadSet(id, true));
     evWordsInfo();
+    evUpdateTargetPreview();
+}
+/* ---- 個別配信（生徒番号指定） ---- */
+function evParseNums() { return Array.from(new Set(document.getElementById("ev-nums").value.split(/[\s,、]+/).filter(Boolean))); }
+function evUpdateTargetPreview() {
+    const el = document.getElementById("ev-nums-preview"); if (!el) return;
+    const nums = evParseNums();
+    if (!nums.length) { el.style.color = "#999"; el.innerText = "個別配信なし（校舎・学年の指定で配信されます）"; return; }
+    const known = new Set(allStudents.map(s => String(s.number)));
+    const hit = nums.filter(n => known.has(n)), miss = nums.filter(n => !known.has(n));
+    el.style.color = miss.length ? "#ffb35c" : "#7ee2a8";
+    el.innerText = "配信先: " + hit.length + " 名" + (miss.length ? "（存在しない番号 " + miss.length + " 件：" + miss.slice(0, 5).join("、") + (miss.length > 5 ? "…" : "") + "）" : "");
 }
 /* ---- ダンジョン専用の単語ファイル（data_<ID>.js。教材と同じ形式）----
    読み込んだ後は TEXTBOOKS から外して evSets に移すので、生徒の教材一覧・進捗集計など他の画面には影響しない */
@@ -2467,18 +2509,27 @@ function evCreate() {
         if (m.target < 1) return fail("ミッションの目標は1以上にしてください");
         if (!m.reward.p && !m.reward.t) return fail("ミッションの報酬（ポイントかチケット）を入れてください");
     }
-    const sc = chk("ev-sc"), gr = chk("ev-gr");
-    if (!confirm(`「${title}」を作成します。\n単語 ${evWords.size} 語 ／ ミッション ${missions.length} 個 ／ 対象: ${sc.join("・") || "全校舎"} / ${gr.join("・") || "全学年"}\n単語は作成後に変更できません。よろしいですか？`)) return;
+    let sc = chk("ev-sc"), gr = chk("ev-gr");
+    const nums = evParseNums();
+    if (nums.length) {
+        const known = new Set(allStudents.map(s => String(s.number)));
+        const miss = nums.filter(n => !known.has(n));
+        if (miss.length) return fail("存在しない生徒番号があります：" + miss.slice(0, 8).join("、") + (miss.length > 8 ? "…" : ""));
+        sc = []; gr = [];     // 個別配信のときは校舎・学年の指定は使わない
+    }
+    const targetDesc = nums.length ? "個別配信 " + nums.length + "名" : (sc.join("・") || "全校舎") + " / " + (gr.join("・") || "全学年");
+    if (!confirm(`「${title}」を作成します。\n単語 ${evWords.size} 語 ／ ミッション ${missions.length} 個 ／ 対象: ${targetDesc}\n${nums.length ? "配信先の生徒は作成時点で固定されます。\n" : ""}単語は作成後に変更できません。よろしいですか？`)) return;
     msg.innerText = "作成中…";
     requestSheet({
         action: "adminEventCreate", title, description: document.getElementById("ev-desc").value.trim(),
         words: Array.from(evWords.values()), runCount: parseInt(document.getElementById("ev-run").value, 10) || 0,
         startAt, endAt, schools: sc, grades: gr, missions,
+        targetNumbers: nums,          // 空配列＝個別配信なし（校舎・学年で配信）
     }, 60000).then(res => {
         if (res && res.result === "success") {
             msg.className = "msg ok"; msg.innerText = "作成しました。生徒の冒険タブに表示されます";
             document.getElementById("ev-title").value = ""; document.getElementById("ev-desc").value = "";
-            document.getElementById("ev-missions").innerHTML = ""; evClearWords();
+            document.getElementById("ev-missions").innerHTML = ""; document.getElementById("ev-nums").value = ""; evUpdateTargetPreview(); evClearWords();
             loadEvents();
         } else fail("作成に失敗しました" + (res && res.message ? "（" + res.message + "）" : ""));
     }).catch(e => fail(giftErrText(e)));
@@ -2502,10 +2553,12 @@ function loadEvents() {
                 <td><b>${escapeHtml(e.title)}</b><br><span style="color:#aaa;font-size:11px;">${escapeHtml(String(e.description || "").slice(0, 40))}</span></td>
                 <td>${formatDateTime(e.startAt)}<br>〜 ${e.endAt ? formatDateTime(e.endAt) : "期限なし"}</td>
                 <td>${e.wordCount}語 / ${e.runCount > 0 ? e.runCount + "問" : "全語"}</td>
-                <td>${escapeHtml((e.schools || []).join("・") || "全校舎")}<br>${escapeHtml((e.grades || []).join("・") || "全学年")}</td>
+                <td>${(e.targetNumbers || []).length ? `<span class="tag scheduled">🎯 個別 ${(e.targetNumbers || []).length}名</span>` : escapeHtml((e.schools || []).join("・") || "全校舎") + "<br>" + escapeHtml((e.grades || []).join("・") || "全学年")}</td>
                 <td>${(e.missions || []).length}個</td>
                 <td>
+                    <button class="btn sub small" onclick="evShowProgress('${id}')">参加状況</button>
                     <button class="btn sub small" onclick="evShowRank('${id}')">ランキング</button>
+                    <button class="btn sub small" onclick="evAddTargets('${id}')">配信先を追加</button>
                     <button class="btn sub small" onclick="evChangeEnd('${id}')">終了日変更</button>
                     ${e.revoked ? `<button class="btn sub small" onclick="evRevoke('${id}', false)">復活</button>` : `<button class="btn danger small" onclick="evRevoke('${id}', true)">取り消し</button>`}
                 </td></tr>`;
@@ -2564,6 +2617,99 @@ function evCopyNumbers() {
     if (!text) { alert("対象がいません"); return; }
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => alert("コピーしました：\n" + text))
         .catch(() => prompt("コピーして使ってください", text));
+}
+
+/* ---- 配信先の追加（個別配信のダンジョンに生徒を後から足す） ---- */
+function evAddTargets(id) {
+    const e = allEvents.find(x => x.id === id); if (!e) return;
+    const cur = e.targetNumbers || [];
+    const v = prompt(cur.length
+        ? "「" + e.title + "」に配信先を追加します（現在 " + cur.length + " 名）。\n追加する生徒番号を、空白・カンマ区切りで入力してください"
+        : "「" + e.title + "」は現在、校舎・学年で配信中です。\n番号を入れると個別配信に切り替わり、その生徒だけに表示されます（既存の対象は引き継がれません）。\n生徒番号を入力してください", "");
+    if (v === null) return;
+    const add = Array.from(new Set(v.split(/[\s,、]+/).filter(Boolean)));
+    if (!add.length) return;
+    const known = new Set(allStudents.map(s => String(s.number)));
+    const miss = add.filter(n => !known.has(n));
+    if (miss.length) { alert("存在しない生徒番号があります：" + miss.slice(0, 8).join("、")); return; }
+    requestSheet({ action: "adminEventUpdate", id, addTargetNumbers: add }).then(res => {
+        if (res && res.result === "success") loadEvents(); else alert("変更できませんでした" + (res && res.message ? "（" + res.message + "）" : ""));
+    }).catch(err => alert(giftErrText(err)));
+}
+
+/* ---- 生徒別の参加状況（要：Edge Functionに adminEventProgress） ----
+   戻り値: { result:"success", students:[{number, played, clears, correct, days, bestItem, bestRaw, lastAt, claims}], missionTotal }
+   個別配信のダンジョンは、配信先の全員（未挑戦＝0件）が students に入る。全体配信のものは挑戦した生徒のみ。 */
+let evProgData = null, evProgEventId = null;
+function evShowProgress(id) {
+    evProgEventId = id; evProgData = null;
+    document.getElementById("ev-prog-panel").style.display = "block";
+    document.getElementById("ev-prog-note").innerText = "読み込み中…";
+    document.getElementById("ev-prog-tbody").innerHTML = "";
+    requestSheetRetry({ action: "adminEventProgress", id }, { timeoutMs: 60000, retries: 1, backoffMs: 3000 }).then(res => {
+        if (!res || res.result !== "success") throw new Error("bad");
+        evProgData = res; evRenderProgress();
+        document.getElementById("ev-prog-panel").scrollIntoView({ behavior: "smooth" });
+    }).catch(e => { document.getElementById("ev-prog-note").innerText = "取得できませんでした：" + giftErrText(e); });
+}
+function evProgRows() {
+    const d = evProgData; if (!d) return [];
+    const byNum = {}; allStudents.forEach(s => { byNum[String(s.number)] = s; });
+    const e = allEvents.find(x => x.id === evProgEventId) || {};
+    const map = new Map();
+    (d.students || []).forEach(r => map.set(String(r.number), r));
+    // 個別配信は、サーバーから返らない配信先も「未挑戦」として並べる
+    (e.targetNumbers || []).forEach(n => { n = String(n); if (!map.has(n)) map.set(n, { number: n, clears: 0, correct: 0, days: 0, bestItem: 0, bestRaw: 0, lastAt: "", claims: 0 }); });
+    return Array.from(map.values()).map(r => {
+        const s = byNum[String(r.number)] || {};
+        return Object.assign({}, r, { name: s.name || "（削除済み）", school: s.school || "", grade: s.grade || "", played: (r.clears || 0) > 0 });
+    });
+}
+function evRenderProgress() {
+    if (!evProgData) return;
+    const e = allEvents.find(x => x.id === evProgEventId) || { title: "", missions: [] };
+    const filter = document.getElementById("ev-prog-filter").value, sort = document.getElementById("ev-prog-sort").value;
+    let rows = evProgRows();
+    const total = rows.length, played = rows.filter(r => r.played).length;
+    if (filter === "played") rows = rows.filter(r => r.played);
+    else if (filter === "none") rows = rows.filter(r => !r.played);
+    const cmp = {
+        correct: (a, b) => b.correct - a.correct, clears: (a, b) => b.clears - a.clears, days: (a, b) => b.days - a.days,
+        last: (a, b) => Date.parse(b.lastAt || 0) - Date.parse(a.lastAt || 0),
+        number: (a, b) => String(a.number).localeCompare(String(b.number), "ja", { numeric: true }),
+    }[sort];
+    rows.sort(cmp);
+    const targeted = (e.targetNumbers || []).length > 0;
+    const sumC = rows.reduce((a, r) => a + (r.correct || 0), 0);
+    document.getElementById("ev-prog-title").innerText = "生徒別の参加状況：" + e.title;
+    document.getElementById("ev-prog-note").innerText = targeted
+        ? "個別配信 " + total + " 名のうち、挑戦済み " + played + " 名（" + (total ? Math.round(played / total * 100) : 0) + "%）／ 未挑戦 " + (total - played) + " 名。表示中の合計正解数 " + sumC + " 問"
+        : "挑戦した生徒 " + played + " 名（全体配信のため、未挑戦の生徒は一覧に出ません）。表示中の合計正解数 " + sumC + " 問";
+    const mTotal = (e.missions || []).length;
+    document.getElementById("ev-prog-tbody").innerHTML = rows.map(r => `<tr${r.played ? "" : ' style="opacity:0.6;"'}>
+        <td>${escapeHtml(r.number)}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.school)}</td><td>${escapeHtml(r.grade)}</td>
+        <td>${r.played ? r.clears + "回" : '<span style="color:#e94560;">未挑戦</span>'}</td>
+        <td>${r.played ? "<b>" + (r.correct || 0) + "</b>問" : "-"}</td><td>${r.played ? (r.days || 0) + "日" : "-"}</td>
+        <td>${r.bestItem || r.bestRaw ? (r.bestItem || 0) + " / " + (r.bestRaw || 0) : "-"}</td>
+        <td>${r.lastAt ? formatDateTime(r.lastAt) : "-"}</td>
+        <td>${mTotal ? (r.claims || 0) + " / " + mTotal : "-"}</td></tr>`).join("")
+        || '<tr><td colspan="10" style="color:#999;">該当する生徒がいません</td></tr>';
+}
+function evCopyNone() {
+    const nums = evProgRows().filter(r => !r.played).map(r => r.number);
+    if (!nums.length) { alert("未挑戦の生徒はいません"); return; }
+    const text = nums.join(" ");
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => alert("未挑戦の " + nums.length + " 名の番号をコピーしました。\n「メッセージ」タブの「生徒番号を直接指定」に貼り付けると、声かけを送れます"))
+        .catch(() => prompt("コピーして使ってください", text));
+}
+function evProgCsv() {
+    const rows = evProgRows(); if (!rows.length) { alert("データがありません"); return; }
+    const e = allEvents.find(x => x.id === evProgEventId) || { title: "event" };
+    const head = ["生徒番号", "氏名", "校舎", "学年", "挑戦回数", "正解数", "挑戦日数", "最高点(有)", "最高点(無)", "最終挑戦", "ミッション受取数"];
+    const lines = [head].concat(rows.map(r => [r.number, r.name, r.school, r.grade, r.clears || 0, r.correct || 0, r.days || 0, r.bestItem || 0, r.bestRaw || 0, r.lastAt ? formatDateTime(r.lastAt) : "", r.claims || 0])).map(l => l.map(csvEscape).join(","));
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "dungeon_" + e.title + ".csv"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 /* ============ ユーティリティ ============ */
