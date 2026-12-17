@@ -2,12 +2,15 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>英単語クエストver.05.05</title>
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#1a1a2e">
     <link rel="apple-touch-icon" href="icon-192.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="英単語クエスト">
 
     <style>
         :root {
@@ -20,12 +23,14 @@
             --success-color: #4caf50;
         }
         * { box-sizing: border-box; }
+        /* iPhone：ノッチ／ステータスバー／ホームバーの領域（safe-area）を避けて表示する（viewport-fit=cover 前提） */
+        html { background-color: var(--bg-color); -webkit-text-size-adjust: 100%; }
         body {
             font-family: 'Helvetica Neue', Arial, sans-serif;
             background-color: var(--bg-color);
             color: var(--text-color);
             margin: 0;
-            padding: 20px;
+            padding: calc(20px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));
             display: flex;
             justify-content: center;
         }
@@ -85,7 +90,7 @@
             border-radius: 10px; cursor: pointer; color: var(--text-color); text-align: left;
         }
         .unit-card .meta { font-size: 12px; color: #999; margin-top: 2px; }
-        .scroll-list { max-height: 60vh; overflow-y: auto; padding-right: 4px; }
+        .scroll-list { max-height: 60vh; max-height: 60dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-right: 4px; }
         /* 単語一覧 */
         .wl-open { flex: none; margin-left: 10px; padding: 6px 10px; border-radius: 14px; font-size: 12px; background: rgba(255,255,255,0.12); color: var(--text-color); border: 1px solid rgba(255,255,255,0.2); cursor: pointer; white-space: nowrap; }
         .wl-open:active { background: rgba(255,255,255,0.25); }
@@ -1069,6 +1074,7 @@ function changeScreen(id) {
     const navDir = navDirection(prevScreen ? prevScreen.id : null, id);
     document.querySelectorAll(".screen").forEach(s => s.classList.remove("active", "nav-fwd", "nav-back", "nav-up"));
     document.getElementById(id).classList.add("active");
+    window.scrollTo(0, 0);   // 長い画面の下の方で「戻る」を押しても、次の画面は先頭から表示する（iPhoneで上部が隠れる対策）
     if (navDir) document.getElementById(id).classList.add(navDir);
     if (id !== "screen-quiz") stopAudio();
     if (id === "screen-home") { buildPickupList(); updateSyncWarning(); classCheck(); flushPendingSessions(); } // ゴールド語数などの進捗を反映し直す

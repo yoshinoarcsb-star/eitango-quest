@@ -1,4 +1,4 @@
-// features.js ver.06.10 : 期間限定ダンジョンの個別配信（「あなた専用」表示） / ver.06.09 : 通知をタップしたときの画面遷移（メッセージ／ミッション）を追加 / ver.06.08 : 通知設定（Webプッシュ・フェーズ1：メニューの「🔔 通知設定」） / メニューに「ホーム画面に追加」（PWAインストール）ボタンを追加 / 冒険タブに「大阪府入試」カードを常設（data_os.js はタップ時に読み込み） / ピックアップ単元を期間(開始日・終了日)で再チェック / 72時間を超える古い取得結果は表示しない / 前面復帰・ホーム遷移で再取得 / 冒険タブに期間限定ダンジョン（専用ランキング・限定ミッション） / 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
+// features.js ver.06.11 : iPhoneの safe-area 対応 / ver.06.10 : 期間限定ダンジョンの個別配信（「あなた専用」表示） / ver.06.09 : 通知をタップしたときの画面遷移（メッセージ／ミッション）を追加 / ver.06.08 : 通知設定（Webプッシュ・フェーズ1：メニューの「🔔 通知設定」） / メニューに「ホーム画面に追加」（PWAインストール）ボタンを追加 / 冒険タブに「大阪府入試」カードを常設（data_os.js はタップ時に読み込み） / ピックアップ単元を期間(開始日・終了日)で再チェック / 72時間を超える古い取得結果は表示しない / 前面復帰・ホーム遷移で再取得 / 冒険タブに期間限定ダンジョン（専用ランキング・限定ミッション） / 授業中は「授業から出る」を非表示 / プレゼント受取をメッセージ(✉)に統合 / メッセージ（講師→生徒）/ バグ報告 / ミッション報酬の受取表示強化 / ログインボーナス / デイリーミッション / ガチャ改修 / PWA更新通知 / ホームに順位・7日カレンダー・授業参加 / PWAの自動ログイン・ログアウト / 冒険タブにピックアップ
 //
 // 【運用ルール（ver.06.00〜）】 index.html は今後編集しない。画面の変更・機能追加はすべてこのファイルに書く。
 //   ・バージョンを変えるときは、下の APP_VERSION だけを書き換える（画面表示・タイトル・Service Workerのキャッシュ名に反映される）
@@ -8,7 +8,7 @@
 (function () {
 "use strict";
 const $ = id => document.getElementById(id);
-const APP_VERSION = "06.10";   // ★ 公開のたびに、ここだけを変更する
+const APP_VERSION = "06.11";   // ★ 公開のたびに、ここだけを変更する
 const RW = [55, 30, 12, 3], RN = ["N", "R", "SR", "SSR"];
 const RCOL = { N: "#4a90e2", R: "#c0c8d4", SR: "#f5c542", SSR: "#ff5fd2" };
 const RNG = { // [最小, 最大, 刻み]
@@ -260,8 +260,8 @@ changeScreen = function (id) {
 #hm-mail{position:relative;background:rgba(255,255,255,.1);border:0;border-radius:14px;padding:3px 9px;font-size:17px;line-height:1.3;color:#fff;cursor:pointer}
 #hm-mail.has{animation:fxWiggle 1.8s ease-in-out infinite}
 #hm-mail .tb-dot{top:-6px;left:auto;right:-5px}
-.fx-modal{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px}
-.fx-sheet{background:var(--panel-color);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:80vh;overflow:auto}
+.fx-modal{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom))}
+.fx-sheet{background:var(--panel-color);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:80vh;max-height:80dvh;overflow:auto}
 .fx-msgcard{background:rgba(255,255,255,.08);border-radius:10px;padding:10px;margin:8px 0;cursor:pointer}
 .fx-msgcard.unread{border-left:4px solid var(--secondary-color)}
 .fx-msgprev{font-size:12px;color:#aaa;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -270,7 +270,7 @@ changeScreen = function (id) {
 .fx-rwrow{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;color:var(--secondary-color);font-size:14px}
 .fx-new{background:var(--danger-color);color:#fff;font-size:10px;border-radius:6px;padding:1px 5px}
 .fx-imp{background:#b36b00;color:#fff;font-size:10px;border-radius:6px;padding:1px 5px}
-#fx-toast{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:95;background:#1a1a2e;border:2px solid var(--secondary-color);color:#fff;font-weight:bold;padding:10px 18px;border-radius:24px;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+#fx-toast{position:fixed;left:50%;top:calc(18% + env(safe-area-inset-top));transform:translateX(-50%);z-index:95;background:#1a1a2e;border:2px solid var(--secondary-color);color:#fff;font-weight:bold;padding:10px 18px;border-radius:24px;box-shadow:0 6px 20px rgba(0,0,0,.5)}
 .fx-field{width:100%;box-sizing:border-box;background:#0f1730;color:#fff;border:1px solid #555;border-radius:8px;padding:8px;font-size:14px;margin:6px 0}
 @media (prefers-reduced-motion:reduce){.fx-ready,#hm-mail.has{animation:none}}`;
   document.head.appendChild(st);
@@ -736,8 +736,8 @@ function buildShell() {
 #tabbar button.on{color:var(--secondary-color);background:rgba(245,166,35,.12)}
 .tb-i{font-size:28px;line-height:1.1}.tb-l{font-size:12px;font-weight:bold}
 .tb-dot{position:absolute;top:5px;left:calc(50% + 12px);min-width:16px;height:16px;border-radius:8px;background:var(--danger-color);color:#fff;font-size:10px;line-height:16px;padding:0 4px;text-align:center}
-body.has-tabs{padding-top:10px;padding-bottom:calc(104px + env(safe-area-inset-bottom))}
-.tab-body{max-height:calc(100vh - 215px);max-height:calc(100dvh - 215px);overflow-y:auto;padding-right:2px}
+body.has-tabs{padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+.tab-body{max-height:calc(100vh - 215px - env(safe-area-inset-top) - env(safe-area-inset-bottom));max-height:calc(100dvh - 215px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto;padding-right:2px}
 #hm-top{display:flex;align-items:center;gap:6px;margin-bottom:10px}
 #hm-name{flex:1;min-width:0;font-weight:bold;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hm-chip{background:rgba(255,255,255,.1);border-radius:14px;padding:4px 9px;font-size:13px;white-space:nowrap}
@@ -1358,7 +1358,7 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js?v=" + APP_VERSION).then(reg => {   // バージョンが変わると新しいSWとして入れ替わる
     const ask = w => {
       const bar = document.createElement("div");
-      bar.style.cssText = "position:fixed;left:10px;right:10px;bottom:10px;z-index:99;background:#f5a623;color:#1a1a2e;padding:10px;border-radius:10px;text-align:center;font-weight:bold";
+      bar.style.cssText = "position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:99;background:#f5a623;color:#1a1a2e;padding:10px;border-radius:10px;text-align:center;font-weight:bold";
       bar.innerHTML = "新しいバージョンがあります　<button style='padding:6px 12px;border-radius:6px;border:0'>更新する</button>";
       bar.querySelector("button").onclick = () => w.postMessage("SKIP_WAITING");   // 押した時だけ切り替え（プレイ中に勝手に再読込しない）
       document.body.appendChild(bar);
